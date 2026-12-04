@@ -33,12 +33,20 @@ atividade1-treinar
 # 4. gera texto com o modelo treinado (greedy)
 atividade1-inferir                                   # treino mais recente, contexto padrão
 atividade1-inferir --modelo model-01 --contexto "A educação no Brasil" --max-new-tokens 30
-atividade1-inferir --modelo artifacts/old_model/modelo.pt   # também aceita um arquivo .pt
+atividade1-inferir --modelo artifacts/model-01/checkpoint.pt  # também aceita um .pt (até um checkpoint de treino em andamento)
 ```
+
+A geração é *greedy* (sempre o token mais provável), igual à amostra impressa no fim do treino: o mesmo modelo e o mesmo contexto dão sempre o mesmo texto, e é comum ela entrar em repetições. Uma amostra só não serve para comparar modelos; para isso use a loss de validação e o BPB.
 
 Sem instalar, o mesmo funciona com `python -m atividade1.cli.<comando>` e `PYTHONPATH=src`.
 
-Opções comuns: `--data-dir` (padrão `corpus`), `--work-dir` (padrão `artifacts`), `--device` (`auto`, `cuda`, `mps` ou `cpu`). No treino: `--epochs`, `--batch-size`, `--lr`, `--eval-freq`, `--eval-iter` e `--max-steps` (para testes rápidos). Veja `atividade1-treinar --help`.
+Opções comuns: `--data-dir` (padrão `corpus`), `--work-dir` (padrão `artifacts`), `--device` (`auto`, `cuda`, `mps` ou `cpu`). No treino: `--epochs`, `--batch-size`, `--lr`, `--eval-freq`, `--eval-iter`, `--checkpoint-every`, `--retomar` e `--max-steps` (para testes rápidos). Na inferência: `--modelo`, `--contexto` e `--max-new-tokens`. Veja `--help` de cada comando.
+
+Para avaliar ~10 vezes por época (1.675 passos), use `--eval-freq 168`. No Mac, `caffeinate -i` impede que o computador durma durante o treino:
+
+```bash
+caffeinate -i atividade1-treinar --eval-freq 168
+```
 
 ### Uma pasta por treino
 
@@ -77,6 +85,18 @@ atividade1-treinar --retomar caminho/checkpoint.pt # ou um arquivo direto
 
 A retomada continua gravando na pasta do próprio treino (não cria uma nova). Use os mesmos argumentos do treino original (`--batch-size` é conferido). Como cada época tem uma semente própria (`123 + época`), a retomada recria a ordem dos lotes e pula os que já foram usados; o resultado é o mesmo de um treino sem interrupção (conferido em `tests/test_retomada.py`).
 
+## Resultados
+
+Modelo base (`BasicModel`, 11,4M parâmetros), 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, AdamW lr 4e-4, sem otimizações. É a referência para comparar as modificações.
+
+| Treino | Dispositivo | Val loss | BPB (val inteira) | Tokens/s | Pico de memória | Tempo |
+|---|---|---|---|---|---|---|
+| `model-01` | Apple M4 (MPS) | 4,965 (passo 1512) | 1,387 | 9.340 | 4,07 GB | 51 min |
+
+O BPB foi calculado depois do treino, com `bits_por_byte` sobre os 97 lotes de validação. Em uma T4 (Colab), o mesmo treino terminou com val loss 4,900 no passo 1670; a diferença vem da ordem das contas e do dropout em cada GPU, não do código.
+
+Para comparar uma otimização com esta linha: tokens/s deve subir e memória de pico cair, com val loss e BPB praticamente iguais para o mesmo número de tokens. A explicação de cada otimização está em [`docs/OPTIMIZATIONS_EXPLAINED.md`](docs/OPTIMIZATIONS_EXPLAINED.md).
+
 ## Estrutura
 
 | Arquivo | Conteúdo | Seção do notebook |
@@ -96,6 +116,7 @@ A retomada continua gravando na pasta do próprio treino (não cria uma nova). U
 | `src/atividade1/runs.py` | pastas numeradas por treino (`model-01`, `model-02`, ...) | |
 | `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar`, `inferir` | |
 | `tests/` | testes do dataset, dataloader, modelo e checkpoint (`pytest`) | |
+| `docs/OPTIMIZATIONS_EXPLAINED.md` | explicação das otimizações (QKV unificado, FlashAttention, precisão mista, AdamW fused, `torch.compile`) | |
 
 O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache 2.0, Sebastian Raschka) para dentro do projeto, para que as modificações da atividade possam ser feitas direto no código.
 
@@ -104,6 +125,7 @@ O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache
 - [ ] **Loop de treino** do cap. 5 com as melhorias do Apêndice D: warmup linear, cosine decay, gradient clipping e AdamW com weight decay só nas matrizes.
 - [ ] Orçamento de **1 época** (`len(train_loader)` passos), avaliando a loss de validação a cada ~10% do treino.
 - [x] **Checkpoint** a cada N passos e retomada (`--checkpoint-every`, `--retomar`).
-- [ ] Registrar loss, tokens/s e memória de pico.
+- [x] Registrar loss, tokens/s e memória de pico (`historico.json` de cada treino).
+- [x] Uma pasta por treino (`artifacts/model-NN`) e inferência (`atividade1-inferir`).
 - [ ] Graduação: decodificação (temperatura, top-k, top-p) e a modificação do menu.
 - [ ] Pós: precisão mista e FlashAttention no vanilla, depois os dois MoE e a modificação à escolha.
