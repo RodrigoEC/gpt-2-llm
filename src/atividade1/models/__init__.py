@@ -1,10 +1,21 @@
 """Implementações dos modelos.
 
-Cada variação fica no seu próprio arquivo (ex.: `base_model.py`). As funções comuns a
-todos os modelos ficam em `utils.py`.
+- `base_model.py`: o modelo base (`BasicModel`) e o `TransformerBlock`.
+- `attention/`: módulos de atenção (hoje, a `MultiHeadAttention` do livro).
+- `feed_forward/`: módulos feed-forward (hoje, o `FeedForward` denso do livro).
+- `normalization.py`: `LayerNorm`.
+- `utils.py`: funções comuns a todos os modelos.
+
+Cada variação nova fica no seu próprio arquivo, ao lado da original.
 """
 
-from .base_model import BasicModel
+from .attention import MultiHeadAttention
+from .base_model import BasicModel, TransformerBlock
+from .feed_forward import GELU, FeedForward
+from .normalization import LayerNorm
 from .utils import contar_parametros, generate_text_simple
 
-__all__ = ["BasicModel", "contar_parametros", "generate_text_simple"]
+__all__ = [
+    "BasicModel", "TransformerBlock", "MultiHeadAttention", "FeedForward", "GELU", "LayerNorm",
+    "contar_parametros", "generate_text_simple",
+]

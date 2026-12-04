@@ -58,7 +58,10 @@ Use os mesmos argumentos do treino original (`--batch-size` é conferido). Como 
 | `src/atividade1/corpus.py` | localizar e conferir o corpus | 2 |
 | `src/atividade1/tokenizer.py` | `TokenizadorUFCG` (interface do tiktoken), fertilidade | 3 |
 | `src/atividade1/data.py` | pré-tokenização, `GPTDatasetV1`, `GPTDatasetTokens`, `criar_dataloader`, `lotes_da_epoca` | 4, 5, 6, 8 |
-| `src/atividade1/models/base_model.py` | `BasicModel`: o modelo base, igual ao `GPTModel` do livro (caps. 3–4), sem otimizações | 7 |
+| `src/atividade1/models/base_model.py` | `BasicModel`: monta o modelo base (`TransformerBlock` + `BasicModel`), igual ao `GPTModel` do livro (caps. 3–4), sem otimizações | 7 |
+| `src/atividade1/models/attention/` | módulos de atenção: `multi_head_attention.py` (`MultiHeadAttention` do livro, versão ingênua) | 7 |
+| `src/atividade1/models/feed_forward/` | módulos feed-forward: `feed_forward.py` (`FeedForward` denso e `GELU` do livro) | 7 |
+| `src/atividade1/models/normalization.py` | `LayerNorm` do livro | 7 |
 | `src/atividade1/models/utils.py` | `generate_text_simple` e `contar_parametros` (servem para qualquer modelo) | 7 |
 | `src/atividade1/training.py` | `ModelTrainer` (loop do cap. 5 + checkpoint e retomada) e funções de loss do livro | 7, 8 |
 | `src/atividade1/checkpoint.py` | `salvar_checkpoint`, `carregar_checkpoint` | 8 |
