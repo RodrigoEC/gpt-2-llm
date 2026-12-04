@@ -29,26 +29,53 @@ atividade1-conferir
 
 # 3. treina o modelo base (1 época, loop do cap. 5 do livro)
 atividade1-treinar
+
+# 4. gera texto com o modelo treinado (greedy)
+atividade1-inferir                                   # treino mais recente, contexto padrão
+atividade1-inferir --modelo model-01 --contexto "A educação no Brasil" --max-new-tokens 30
+atividade1-inferir --modelo artifacts/old_model/modelo.pt   # também aceita um arquivo .pt
 ```
 
 Sem instalar, o mesmo funciona com `python -m atividade1.cli.<comando>` e `PYTHONPATH=src`.
 
 Opções comuns: `--data-dir` (padrão `corpus`), `--work-dir` (padrão `artifacts`), `--device` (`auto`, `cuda`, `mps` ou `cpu`). No treino: `--epochs`, `--batch-size`, `--lr`, `--eval-freq`, `--eval-iter` e `--max-steps` (para testes rápidos). Veja `atividade1-treinar --help`.
 
-O treino salva `artifacts/modelo.pt` (só os pesos) e `artifacts/historico.json` (losses e tokens vistos) no fim.
+### Uma pasta por treino
+
+Cada `atividade1-treinar` novo cria a próxima pasta numerada em `artifacts/`: `model-01`, `model-02`, ... Assim um treino nunca sobrescreve outro. Os ids pré-tokenizados (`train_ids.npy`, `val_ids.npy`) ficam em `artifacts/`, compartilhados por todos os treinos.
+
+```
+artifacts/
+├── train_ids.npy, val_ids.npy
+├── model-01/   checkpoint.pt, historico.json, modelo.pt
+└── model-02/   ...
+```
+
+O treino salva `modelo.pt` (só os pesos) na pasta dele no fim, e `historico.json` junto com cada checkpoint e no fim (assim um treino interrompido também deixa o histórico). O histórico tem:
+
+| Campo | Conteúdo |
+|---|---|
+| `train_losses`, `val_losses`, `tokens_seen` | losses e tokens vistos em cada avaliação |
+| `tokens_por_s` | vazão (tokens/s) de cada intervalo entre avaliações, só com o tempo dos passos de treino |
+| `tokens_por_s_medio` | vazão média do treino todo, sem o 1º passo de cada época (aquecimento: workers do DataLoader e GPU) |
+| `memoria_pico_gb`, `memoria_pico_fonte` | pico de memória e como foi medido: `torch.cuda.max_memory_allocated` na CUDA; no MPS, a memória alocada amostrada depois do forward e do backward de cada passo; na CPU, o pico de memória do processo |
+| `tempo_treino_s`, `duracao_s` | segundos só de passos de treino, e de relógio (com avaliações e checkpoints), somando retomadas |
+| `passos`, `checkpoints` | passos feitos e um registro de cada checkpoint salvo (passo, época, lote, tokens, tempo) |
+| `config`, `args`, `dispositivo`, `pasta` | configuração do modelo, argumentos do treino e pasta onde ele foi salvo |
 
 ### Checkpoints e retomada
 
-Durante o treino, `artifacts/checkpoint.pt` é salvo **a cada 200 passos** (`--checkpoint-every N`; `0` desliga), ao fim de cada época e ao parar por `--max-steps`. Ele guarda tudo o que é preciso para continuar: pesos, estado do AdamW, passo, época, lote dentro da época, histórico de losses, tempo de treino e o estado dos geradores aleatórios. Cada checkpoint substitui o anterior, e a gravação é atômica (arquivo temporário + renomear), então uma interrupção no meio não corrompe o último checkpoint.
+Durante o treino, `checkpoint.pt` é salvo na pasta do treino **a cada 200 passos** (`--checkpoint-every N`; `0` desliga), ao fim de cada época e ao parar por `--max-steps`. Ele guarda tudo o que é preciso para continuar: pesos, estado do AdamW, passo, época, lote dentro da época, histórico de losses, tempo de treino e o estado dos geradores aleatórios. Cada checkpoint substitui o anterior, e a gravação é atômica (arquivo temporário + renomear), então uma interrupção no meio não corrompe o último checkpoint.
 
 Para continuar um treino interrompido:
 
 ```bash
-atividade1-treinar --retomar                       # usa artifacts/checkpoint.pt
-atividade1-treinar --retomar caminho/checkpoint.pt
+atividade1-treinar --retomar                       # o treino mais recente (maior model-NN)
+atividade1-treinar --retomar model-01              # um treino específico
+atividade1-treinar --retomar caminho/checkpoint.pt # ou um arquivo direto
 ```
 
-Use os mesmos argumentos do treino original (`--batch-size` é conferido). Como cada época tem uma semente própria (`123 + época`), a retomada recria a ordem dos lotes e pula os que já foram usados; o resultado é o mesmo de um treino sem interrupção (conferido em `tests/test_retomada.py`).
+A retomada continua gravando na pasta do próprio treino (não cria uma nova). Use os mesmos argumentos do treino original (`--batch-size` é conferido). Como cada época tem uma semente própria (`123 + época`), a retomada recria a ordem dos lotes e pula os que já foram usados; o resultado é o mesmo de um treino sem interrupção (conferido em `tests/test_retomada.py`).
 
 ## Estrutura
 
@@ -66,7 +93,8 @@ Use os mesmos argumentos do treino original (`--batch-size` é conferido). Como 
 | `src/atividade1/training.py` | `ModelTrainer` (loop do cap. 5 + checkpoint e retomada) e funções de loss do livro | 7, 8 |
 | `src/atividade1/checkpoint.py` | `salvar_checkpoint`, `carregar_checkpoint` | 8 |
 | `src/atividade1/metrics.py` | bits por byte | 9 |
-| `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar` | |
+| `src/atividade1/runs.py` | pastas numeradas por treino (`model-01`, `model-02`, ...) | |
+| `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar`, `inferir` | |
 | `tests/` | testes do dataset, dataloader, modelo e checkpoint (`pytest`) | |
 
 O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache 2.0, Sebastian Raschka) para dentro do projeto, para que as modificações da atividade possam ser feitas direto no código.

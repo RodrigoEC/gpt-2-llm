@@ -4,6 +4,9 @@ As funções de loss e de amostra foram adaptadas de `llms_from_scratch.ch05`:
 Copyright (c) Sebastian Raschka, Apache License 2.0 (https://github.com/rasbt/LLMs-from-scratch).
 """
 
+import json
+import resource
+import sys
 import time
 
 import torch
@@ -56,13 +59,14 @@ class ModelTrainer:
     """Treina um modelo com o loop do `train_model_simple` do livro.
 
     Além do loop original, guarda o progresso (passo, época, lote dentro da época,
-    histórico de losses) para salvar checkpoints e retomar um treino interrompido.
+    histórico de losses) para salvar checkpoints e retomar um treino interrompido, e mede
+    a vazão (tokens/s) e o pico de memória.
 
     Uso típico::
 
         trainer = ModelTrainer(model, optimizer, train_loader, val_loader, device, tokenizer,
                                lotes_da_epoca=..., checkpoint_path="artifacts/checkpoint.pt",
-                               checkpoint_every=200)
+                               checkpoint_every=200, historico_path="artifacts/historico.json")
         trainer.load_checkpoint()      # opcional: continua de onde parou
         trainer.train(num_epochs=1)
         trainer.save_model("artifacts/modelo.pt")
@@ -74,18 +78,22 @@ class ModelTrainer:
         checkpoint_path, checkpoint_every: onde e a cada quantos passos salvar o checkpoint.
             Também salva ao fim de cada época e ao parar por `max_steps`. Sem `checkpoint_path`,
             nada é salvo.
+        historico_path: onde gravar o histórico em JSON. É regravado junto com cada checkpoint
+            e no fim do treino, então um treino interrompido também deixa o histórico.
+        historico_extra: informações fixas que vão no topo do histórico (ex.: config e argumentos).
         metadados: valores que precisam ser iguais para retomar (ex.: config e batch size).
             São gravados no checkpoint e conferidos em `load_checkpoint`.
     """
 
     def __init__(self, model, optimizer, train_loader, val_loader, device, tokenizer, *,
                  eval_freq=5, eval_iter=5, start_context="Este trabalho tem como objetivo",
-                 lotes_da_epoca=None, checkpoint_path=None, checkpoint_every=None, metadados=None):
+                 lotes_da_epoca=None, checkpoint_path=None, checkpoint_every=None,
+                 historico_path=None, historico_extra=None, metadados=None):
         self.model = model
         self.optimizer = optimizer
         self.train_loader = train_loader
         self.val_loader = val_loader
-        self.device = device
+        self.device = torch.device(device)
         self.tokenizer = tokenizer
         self.eval_freq = eval_freq
         self.eval_iter = eval_iter
@@ -93,6 +101,8 @@ class ModelTrainer:
         self.lotes_da_epoca = lotes_da_epoca
         self.checkpoint_path = checkpoint_path
         self.checkpoint_every = checkpoint_every
+        self.historico_path = historico_path
+        self.historico_extra = historico_extra or {}
         self.metadados = metadados or {}
 
         # Progresso do treino (é o que vai para o checkpoint)
@@ -101,14 +111,27 @@ class ModelTrainer:
         self.lote_na_epoca = 0         # lotes já usados na época atual
         self.tokens_seen = 0
         self.train_losses, self.val_losses, self.track_tokens_seen = [], [], []
-        self._duracao_anterior = 0.0   # segundos de treino antes da retomada
+        self.tokens_por_s = []         # vazão de cada intervalo entre avaliações
+        self.checkpoints = []          # registro de cada checkpoint salvo
+        self.tempo_treino = 0.0        # segundos só de passos de treino (sem avaliação etc.)
+        self.tempo_medido = 0.0        # idem, sem o 1º passo de cada época (aquecimento)
+        self.tokens_medidos = 0        # tokens treinados dentro de `tempo_medido`
+        self.memoria_pico = 0          # bytes (ver `_medir_memoria`)
+        self._duracao_anterior = 0.0   # segundos de relógio antes da retomada
         self._inicio = None
+
+        # Cronômetro da vazão: só conta enquanto o treino está rodando
+        self._marca = None             # (tempo, tokens_seen) no início do trecho atual
+        self._intervalo_tempo = 0.0    # acumulado desde a última avaliação (sem aquecimento)
+        self._intervalo_tokens = 0
 
     # ----- loop de treino --------------------------------------------------
 
     def train(self, num_epochs, max_steps=None):
         """Treina até completar `num_epochs` épocas, ou até `max_steps` passos no total."""
         self._inicio = time.time()
+        if self.device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(self.device)
         for epoca in range(self.epoca, num_epochs):
             self.epoca = epoca
             parou = self._train_epoch(max_steps)
@@ -118,24 +141,40 @@ class ModelTrainer:
             self.generate_sample()
             if parou:
                 break
+        self.save_history()
         return self.history
 
     def _train_epoch(self, max_steps):
         """Uma época. Retorna True se parou antes do fim por causa de `max_steps`."""
         self.model.train()
+        self._retomar_cronometro()
+        aquecendo = True
         for input_batch, target_batch in self._lotes():
             self.train_step(input_batch, target_batch)
 
+            if aquecendo:
+                # O 1º passo da época inclui iniciar os workers do DataLoader e aquecer a GPU:
+                # conta no tempo total, mas fica fora da vazão.
+                self._pausar_cronometro(aquecimento=True)
+                self._retomar_cronometro()
+                aquecendo = False
+
             if self.global_step % self.eval_freq == 0:
-                self.evaluate()
+                self._pausar_cronometro()
+                self.evaluate(tokens_por_s=self._vazao_do_intervalo())
+                self._retomar_cronometro()
 
             if self.checkpoint_every and (self.global_step + 1) % self.checkpoint_every == 0:
+                self._pausar_cronometro()
                 self.save_checkpoint()
                 print(f"Checkpoint salvo (Step {self.global_step:06d}, "
                       f"{self.global_step + 1} passos feitos)", flush=True)
+                self._retomar_cronometro()
 
             if max_steps is not None and self.global_step + 1 >= max_steps:
+                self._pausar_cronometro()
                 return True
+        self._pausar_cronometro()
         return False
 
     def _lotes(self):
@@ -149,15 +188,18 @@ class ModelTrainer:
         """Um passo de otimização: forward, backward e atualização dos pesos."""
         self.optimizer.zero_grad()
         loss = calc_loss_batch(input_batch, target_batch, self.model, self.device)
+        self._medir_memoria()   # depois do forward: ativações guardadas para o backward
         loss.backward()
+        self._medir_memoria()   # depois do backward: gradientes alocados
         self.optimizer.step()
         self.tokens_seen += input_batch.numel()
         self.global_step += 1
         self.lote_na_epoca += 1
+        return loss
 
     # ----- avaliação e amostra ---------------------------------------------
 
-    def evaluate(self):
+    def evaluate(self, tokens_por_s=None):
         """Estima as losses de treino e validação em `eval_iter` lotes e guarda no histórico."""
         self.model.eval()
         with torch.no_grad():
@@ -170,8 +212,10 @@ class ModelTrainer:
         self.train_losses.append(train_loss)
         self.val_losses.append(val_loss)
         self.track_tokens_seen.append(self.tokens_seen)
+        self.tokens_por_s.append(tokens_por_s)
+        vazao = f", {tokens_por_s:,.0f} tok/s" if tokens_por_s else ""
         print(f"Ep {self.epoca + 1} (Step {self.global_step:06d}): "
-              f"Train loss {train_loss:.3f}, Val loss {val_loss:.3f}", flush=True)
+              f"Train loss {train_loss:.3f}, Val loss {val_loss:.3f}{vazao}", flush=True)
         return train_loss, val_loss
 
     def generate_sample(self, max_new_tokens=50):
@@ -188,34 +232,121 @@ class ModelTrainer:
         self.model.train()
         return texto
 
+    # ----- vazão e memória -------------------------------------------------
+
+    def _sincronizar(self):
+        """Espera a GPU terminar o que foi enfileirado, para o relógio medir o trabalho real."""
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+        elif self.device.type == "mps":
+            torch.mps.synchronize()
+
+    def _retomar_cronometro(self):
+        self._sincronizar()
+        self._marca = (time.perf_counter(), self.tokens_seen)
+
+    def _pausar_cronometro(self, aquecimento=False):
+        if self._marca is None:
+            return
+        self._sincronizar()
+        inicio, tokens_inicio = self._marca
+        decorrido = time.perf_counter() - inicio
+        tokens = self.tokens_seen - tokens_inicio
+        self.tempo_treino += decorrido
+        if not aquecimento:
+            self.tempo_medido += decorrido
+            self.tokens_medidos += tokens
+            self._intervalo_tempo += decorrido
+            self._intervalo_tokens += tokens
+        self._marca = None
+
+    def _vazao_do_intervalo(self):
+        """Tokens/s desde a avaliação anterior, contando só o tempo dos passos de treino."""
+        vazao = (self._intervalo_tokens / self._intervalo_tempo) if self._intervalo_tempo else None
+        self._intervalo_tempo, self._intervalo_tokens = 0.0, 0
+        return vazao
+
+    @property
+    def tokens_por_s_medio(self):
+        """Vazão média dos passos de treino, sem o passo de aquecimento de cada época."""
+        return self.tokens_medidos / self.tempo_medido if self.tempo_medido else None
+
+    def _medir_memoria(self):
+        # No MPS não há contador de pico: amostra a memória alocada nos pontos mais cheios do passo
+        if self.device.type == "mps":
+            self.memoria_pico = max(self.memoria_pico, torch.mps.current_allocated_memory())
+
+    def _pico_de_memoria(self):
+        """Pico de memória em bytes e de onde ele vem."""
+        if self.device.type == "cuda":
+            pico = max(self.memoria_pico, torch.cuda.max_memory_allocated(self.device))
+            return pico, "torch.cuda.max_memory_allocated"
+        if self.device.type == "mps":
+            return self.memoria_pico, "torch.mps.current_allocated_memory (amostrado após forward e backward)"
+        # CPU: pico de memória residente do processo inteiro (macOS em bytes, Linux em KB)
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss = rss if sys.platform == "darwin" else rss * 1024
+        return max(self.memoria_pico, rss), "ru_maxrss do processo (CPU)"
+
     # ----- estado, checkpoint e saída --------------------------------------
 
     @property
     def history(self):
-        return {"train_losses": self.train_losses, "val_losses": self.val_losses,
-                "tokens_seen": self.track_tokens_seen}
+        pico, fonte = self._pico_de_memoria()
+        return {
+            "train_losses": self.train_losses,
+            "val_losses": self.val_losses,
+            "tokens_seen": self.track_tokens_seen,
+            "tokens_por_s": self.tokens_por_s,
+            "tokens_por_s_medio": self.tokens_por_s_medio,
+            "memoria_pico_gb": pico / 1024**3,
+            "memoria_pico_fonte": fonte,
+            "tempo_treino_s": self.tempo_treino,
+            "duracao_s": self.duracao,
+            "passos": self.global_step + 1,
+            "checkpoints": self.checkpoints,
+        }
 
     @property
     def duracao(self):
-        """Segundos de treino, somando as execuções anteriores à retomada."""
+        """Segundos de relógio (com avaliações), somando as execuções anteriores à retomada."""
         atual = time.time() - self._inicio if self._inicio is not None else 0.0
         return self._duracao_anterior + atual
+
+    def save_history(self, caminho=None):
+        caminho = caminho or self.historico_path
+        if caminho is None:
+            return
+        with open(caminho, "w") as f:
+            json.dump({**self.historico_extra, **self.history}, f, indent=2)
 
     def save_checkpoint(self, caminho=None):
         caminho = caminho or self.checkpoint_path
         if caminho is None:
             return
+        self.memoria_pico = self._pico_de_memoria()[0]
+        self.checkpoints.append({
+            "passo": self.global_step, "epoca": self.epoca, "lote_na_epoca": self.lote_na_epoca,
+            "tokens_seen": self.tokens_seen, "duracao_s": self.duracao, "caminho": str(caminho),
+        })
         extra = {
             "tokens_seen": self.tokens_seen,
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
             "track_tokens_seen": self.track_tokens_seen,
+            "tokens_por_s": self.tokens_por_s,
+            "tempo_treino_s": self.tempo_treino,
+            "tempo_medido_s": self.tempo_medido,
+            "tokens_medidos": self.tokens_medidos,
+            "memoria_pico": self.memoria_pico,
+            "checkpoints": self.checkpoints,
             "duracao_s": self.duracao,
             "rng": self._estado_rng(),
             "metadados": self.metadados,
         }
         salvar_checkpoint(caminho, self.model, self.optimizer, self.global_step,
                           self.epoca, self.lote_na_epoca, extra)
+        self.save_history()
 
     def load_checkpoint(self, caminho=None):
         """Carrega pesos, otimizador e progresso para continuar o treino de onde parou."""
@@ -233,6 +364,12 @@ class ModelTrainer:
         self.train_losses = list(extra["train_losses"])
         self.val_losses = list(extra["val_losses"])
         self.track_tokens_seen = list(extra["track_tokens_seen"])
+        self.tokens_por_s = list(extra.get("tokens_por_s", [None] * len(self.val_losses)))
+        self.checkpoints = list(extra.get("checkpoints", []))
+        self.tempo_treino = extra.get("tempo_treino_s", 0.0)
+        self.tempo_medido = extra.get("tempo_medido_s", 0.0)
+        self.tokens_medidos = extra.get("tokens_medidos", 0)
+        self.memoria_pico = extra.get("memoria_pico", 0)
         self._duracao_anterior = extra.get("duracao_s", 0.0)
         if "rng" in extra:
             self._restaurar_rng(extra["rng"])

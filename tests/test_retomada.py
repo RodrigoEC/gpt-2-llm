@@ -1,5 +1,7 @@
 """Retomar de um checkpoint deve dar exatamente o mesmo resultado que treinar sem parar."""
 
+import json
+
 import numpy as np
 import pytest
 import torch
@@ -51,8 +53,26 @@ def test_retomar_da_o_mesmo_resultado(tmp_path):
 
     for pa, pb in zip(continuo.model.parameters(), retomado.model.parameters()):
         assert torch.equal(pa, pb)
-    assert hist_continuo == hist_retomado
+    # tempos e vazão mudam de uma execução para outra; o resto tem que ser idêntico
+    for chave in ["train_losses", "val_losses", "tokens_seen", "passos"]:
+        assert hist_continuo[chave] == hist_retomado[chave]
+    assert len(hist_retomado["tokens_por_s"]) == len(hist_continuo["tokens_por_s"])
     assert continuo.tokens_seen == retomado.tokens_seen
+
+
+def test_historico_salvo_com_checkpoints_vazao_e_memoria(tmp_path):
+    trainer = criar_trainer(tmp_path / "d.pt")
+    trainer.historico_path = tmp_path / "historico.json"
+
+    # interrompido no meio: o histórico já tem que existir, gravado junto com o checkpoint
+    trainer.train(num_epochs=3, max_steps=9)
+    hist = json.loads((tmp_path / "historico.json").read_text())
+    assert hist["passos"] == 9
+    assert [c["passo"] for c in hist["checkpoints"]] == [3, 5, 7, 8]  # a cada 4, fim da época 1, parada
+    assert len(hist["tokens_por_s"]) == len(hist["val_losses"]) == 3   # avaliações nos passos 0, 3, 6
+    assert hist["tokens_por_s_medio"] > 0
+    assert hist["tempo_treino_s"] <= hist["duracao_s"]
+    assert hist["memoria_pico_gb"] > 0
 
 
 def test_retomar_com_outro_batch_size_falha(tmp_path):

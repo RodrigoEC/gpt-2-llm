@@ -20,6 +20,7 @@ dev = ["pytest"]
 atividade1-pretokenizar = "atividade1.cli.pretokenizar:main"
 atividade1-conferir = "atividade1.cli.conferir:main"
 atividade1-treinar = "atividade1.cli.treinar:main"
+atividade1-inferir = "atividade1.cli.inferir:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

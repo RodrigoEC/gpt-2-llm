@@ -1,6 +1,5 @@
 """Treina o modelo base (BasicModel) com o loop do cap. 5 do livro (sem otimizações)."""
 
-import json
 import os
 
 import torch
@@ -9,6 +8,7 @@ from .. import config
 from ..corpus import conferir_corpus, localizar_corpus
 from ..data import criar_dataloader, lotes_da_epoca, pre_tokenizar
 from ..models import BasicModel, contar_parametros
+from ..runs import nova_execucao, resolver
 from ..tokenizer import TokenizadorUFCG
 from ..training import ModelTrainer
 from . import parser_base
@@ -27,9 +27,10 @@ def main():
                         help="para depois de N passos (só para testes rápidos)")
     parser.add_argument("--start-context", default="Este trabalho tem como objetivo")
     parser.add_argument("--checkpoint-every", type=int, default=200,
-                        help="salva {work-dir}/checkpoint.pt a cada N passos (0 desliga)")
-    parser.add_argument("--retomar", nargs="?", const="auto", default=None, metavar="CHECKPOINT",
-                        help="continua de um checkpoint (padrão: {work-dir}/checkpoint.pt)")
+                        help="salva checkpoint.pt na pasta do treino a cada N passos (0 desliga)")
+    parser.add_argument("--retomar", nargs="?", const="auto", default=None, metavar="TREINO",
+                        help="continua um treino: nome (ex.: model-01), pasta ou checkpoint.pt; "
+                             "sem valor, o treino mais recente")
     args = parser.parse_args()
 
     device = config.escolher_dispositivo(args.device)
@@ -56,7 +57,17 @@ def main():
     print(f"Parâmetros: {contar_parametros(model)[0]:,}")
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
-    os.makedirs(args.work_dir, exist_ok=True)
+    # Cada treino novo vai para a próxima pasta {work-dir}/model-NN; --retomar reusa a pasta dele
+    if args.retomar:
+        try:
+            pasta, caminho_checkpoint = resolver(args.work_dir, args.retomar, "checkpoint.pt")
+        except FileNotFoundError as erro:
+            raise SystemExit(f"Não dá para retomar: {erro}")
+    else:
+        pasta = nova_execucao(args.work_dir)
+        caminho_checkpoint = os.path.join(pasta, "checkpoint.pt")
+    print(f"Pasta do treino: {pasta}")
+    caminho_historico = os.path.join(pasta, "historico.json")
 
     def lotes(epoca, pular):
         return lotes_da_epoca(train_ids, epoca, args.batch_size, ctx, pular=pular,
@@ -66,25 +77,31 @@ def main():
         model, optimizer, train_loader, val_loader, device, tokenizer,
         eval_freq=args.eval_freq, eval_iter=args.eval_iter, start_context=args.start_context,
         lotes_da_epoca=lotes,
-        checkpoint_path=os.path.join(args.work_dir, "checkpoint.pt"),
+        checkpoint_path=caminho_checkpoint,
         checkpoint_every=args.checkpoint_every or None,
+        historico_path=caminho_historico,
+        historico_extra={"config": cfg, "args": vars(args), "dispositivo": str(device),
+                         "pasta": pasta},
         metadados={"config": cfg, "batch_size": args.batch_size},
     )
     if args.retomar:
         try:
-            trainer.load_checkpoint(None if args.retomar == "auto" else args.retomar)
+            trainer.load_checkpoint(caminho_checkpoint)
         except ValueError as erro:
             raise SystemExit(str(erro))
 
     historico = trainer.train(num_epochs=args.epochs, max_steps=args.max_steps)
-    print(f"Treino concluído em {trainer.duracao:.0f} s (total, somando retomadas)")
 
-    caminho_modelo = os.path.join(args.work_dir, "modelo.pt")
+    caminho_modelo = os.path.join(pasta, "modelo.pt")
     trainer.save_model(caminho_modelo)
-    with open(os.path.join(args.work_dir, "historico.json"), "w") as f:
-        json.dump({"config": cfg, "args": vars(args), "duracao_s": trainer.duracao, **historico},
-                  f, indent=2)
-    print(f"Modelo salvo em {caminho_modelo}; histórico em {args.work_dir}/historico.json")
+
+    vazao = historico["tokens_por_s_medio"]
+    print(f"Treino concluído em {historico['duracao_s']:.0f} s "
+          f"({historico['tempo_treino_s']:.0f} s só de passos de treino, somando retomadas)")
+    print(f"Vazão média: {vazao:,.0f} tokens/s" if vazao else "Vazão média: -")
+    print(f"Pico de memória: {historico['memoria_pico_gb']:.2f} GB "
+          f"({historico['memoria_pico_fonte']})")
+    print(f"Modelo salvo em {caminho_modelo}; histórico em {caminho_historico}")
 
 
 if __name__ == "__main__":
