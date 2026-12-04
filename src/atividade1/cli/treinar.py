@@ -20,7 +20,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=config.BATCH_SIZE)
     parser.add_argument("--lr", type=float, default=config.LEARNING_RATE)
     parser.add_argument("--weight-decay", type=float, default=config.WEIGHT_DECAY)
-    parser.add_argument("--eval-freq", type=int, default=5)
+    parser.add_argument("--eval-freq", type=int, default=167,
+                        help="avalia a cada N passos (padrão 167: ~10%% da época de 1.675 passos)")
     parser.add_argument("--eval-iter", type=int, default=5)
     parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=None,

@@ -42,10 +42,10 @@ Sem instalar, o mesmo funciona com `python -m atividade1.cli.<comando>` e `PYTHO
 
 Opções comuns: `--data-dir` (padrão `corpus`), `--work-dir` (padrão `artifacts`), `--device` (`auto`, `cuda`, `mps` ou `cpu`). No treino: `--epochs`, `--batch-size`, `--lr`, `--eval-freq`, `--eval-iter`, `--checkpoint-every`, `--retomar` e `--max-steps` (para testes rápidos). Na inferência: `--modelo`, `--contexto` e `--max-new-tokens`. Veja `--help` de cada comando.
 
-Para avaliar ~10 vezes por época (1.675 passos), use `--eval-freq 168`. No Mac, `caffeinate -i` impede que o computador durma durante o treino:
+Por padrão o treino avalia a cada 167 passos (`--eval-freq 167`), ~10% da época de 1.675 passos: o passo 0 e mais 10 avaliações, a última no passo 1670. No Mac, `caffeinate -i` impede que o computador durma durante o treino:
 
 ```bash
-caffeinate -i atividade1-treinar --eval-freq 168
+caffeinate -i atividade1-treinar
 ```
 
 ### Uma pasta por treino
