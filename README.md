@@ -1,6 +1,6 @@
 # Atividade 1: GPT-2 do zero em português
 
-Treino do `GPTModel` do livro *Build a Large Language Model (From Scratch)* no corpus de introduções da UFCG. Este projeto é a versão em Python do notebook [`Copy_of_atividade1_inicio.ipynb`](Copy_of_atividade1_inicio.ipynb): tokenizador, pré-tokenização, dataloaders, modelo base, treino simples do cap. 5, checkpoint e bits por byte. **Ainda sem otimizações.**
+Treino do `GPTModel` do livro *Build a Large Language Model (From Scratch)* no corpus de introduções da UFCG. Este projeto é a versão em Python do notebook [`Copy_of_atividade1_inicio.ipynb`](Copy_of_atividade1_inicio.ipynb): tokenizador, pré-tokenização, dataloaders, modelo base, treino simples do cap. 5, checkpoint e bits por byte, mais as otimizações de desempenho do material bônus do livro (`ch05/10_llm-training-speed`).
 
 ## Instalação
 
@@ -27,8 +27,9 @@ atividade1-pretokenizar
 # 2. confere tokenizador, dataset, dataloaders, modelo, checkpoint e BPB
 atividade1-conferir
 
-# 3. treina o modelo base (1 época, loop do cap. 5 do livro)
+# 3. treina o modelo base (1 época, loop do cap. 5 do livro, com as otimizações)
 atividade1-treinar
+atividade1-treinar --vanilla        # o mesmo treino sem nenhuma otimização
 
 # 4. gera texto com o modelo treinado (greedy)
 atividade1-inferir                                   # treino mais recente, contexto padrão
@@ -69,7 +70,30 @@ O treino salva `modelo.pt` (só os pesos) na pasta dele no fim, e `historico.jso
 | `memoria_pico_gb`, `memoria_pico_fonte` | pico de memória e como foi medido: `torch.cuda.max_memory_allocated` na CUDA; no MPS, a memória alocada amostrada depois do forward e do backward de cada passo; na CPU, o pico de memória do processo |
 | `tempo_treino_s`, `duracao_s` | segundos só de passos de treino, e de relógio (com avaliações e checkpoints), somando retomadas |
 | `passos`, `checkpoints` | passos feitos e um registro de cada checkpoint salvo (passo, época, lote, tokens, tempo) |
-| `config`, `args`, `dispositivo`, `pasta` | configuração do modelo, argumentos do treino e pasta onde ele foi salvo |
+| `config`, `args`, `dispositivo`, `pasta`, `otimizacoes` | configuração do modelo, argumentos do treino, pasta onde ele foi salvo e otimizações usadas |
+
+### Otimizações
+
+Por padrão, o treino usa as quatro otimizações pedidas no enunciado (explicadas em [`docs/OPTIMIZATIONS_EXPLAINED.md`](docs/OPTIMIZATIONS_EXPLAINED.md)):
+
+| Flag (padrão) | O que faz | Onde está |
+|---|---|---|
+| `--atencao flash` | QKV numa camada só + `scaled_dot_product_attention` (FlashAttention / memory-efficient), sem montar a matriz T × T | `models/attention/flash_attention.py` |
+| `--precisao fp16` | forward e loss em float16 com `torch.autocast`, e `GradScaler` para os gradientes não virarem zero | `ModelTrainer.train_step` |
+| `--adamw-fused` | AdamW num kernel só para todos os parâmetros | `cli/treinar.py` (`criar_adamw`) |
+| `--compile` | `torch.compile` no modelo (os checkpoints continuam com os pesos do modelo original) | `ModelTrainer.__init__` |
+
+`--vanilla` parte de tudo desligado (atenção ingênua do livro, fp32, AdamW comum, sem compile), que é o treino de `model-01`. As flags acima ainda ligam uma de cada vez, para medir cada ganho separadamente:
+
+```bash
+atividade1-treinar --vanilla                                  # antes
+atividade1-treinar --vanilla --atencao flash                  # + SDPA
+atividade1-treinar --vanilla --atencao flash --precisao fp16  # + precisão mista
+atividade1-treinar                                            # todas (depois)
+atividade1-treinar --no-compile                               # todas menos uma
+```
+
+Também há `--precisao bf16` (GPUs com bfloat16, sem GradScaler). As otimizações usadas vão para o campo `otimizacoes` do `historico.json`. Na retomada, a atenção e a precisão são lidas do checkpoint (mudar a atenção muda os nomes dos pesos); `--adamw-fused` e `--compile` podem mudar. O `atividade1-inferir` descobre a atenção pelos nomes dos pesos, então funciona com treinos de qualquer tipo.
 
 ### Checkpoints e retomada
 
@@ -87,15 +111,41 @@ A retomada continua gravando na pasta do próprio treino (não cria uma nova). U
 
 ## Resultados
 
-Modelo base (`BasicModel`, 11,4M parâmetros), 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, AdamW lr 4e-4, sem otimizações. É a referência para comparar as modificações.
+Modelo base (`BasicModel`, 11,4M parâmetros), 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, AdamW lr 4e-4. `model-01` é o treino do livro, sem otimizações (`--vanilla`); `model-02` é o mesmo treino com as quatro otimizações (o padrão atual). `model-01` é a referência para comparar as modificações.
 
 | Treino | Dispositivo | Val loss | BPB (val inteira) | Tokens/s | Pico de memória | Tempo |
 |---|---|---|---|---|---|---|
 | `model-01` | Apple M4 (MPS) | 4,965 (passo 1512) | 1,387 | 9.340 | 4,07 GB | 51 min |
+| `model-02` (otimizado) | Apple M4 (MPS) | 4,911 (passo 1670) | 1,387 | 15.088 | 2,74 GB | 32 min |
 
-O BPB foi calculado depois do treino, com `bits_por_byte` sobre os 97 lotes de validação. Em uma T4 (Colab), o mesmo treino terminou com val loss 4,900 no passo 1670; a diferença vem da ordem das contas e do dropout em cada GPU, não do código.
+O BPB foi calculado depois do treino, com `bits_por_byte` sobre os 97 lotes de validação. No mesmo ponto do treino as duas execuções empatam: no passo 1503, `model-02` tinha val loss 4,973, contra 4,965 de `model-01` no passo 1512 (`model-01` avaliava a cada 168 passos, por isso não tem o passo 1670). Em uma T4 (Colab), o mesmo treino terminou com val loss 4,900 no passo 1670; a diferença vem da ordem das contas e do dropout em cada GPU, não do código.
+
+As otimizações deram **+62% de tokens/s, −33% de memória de pico e −38% de tempo** (51 → 32 min) com o mesmo BPB (1,3866 vs. 1,3871): mudaram a velocidade, não o que o modelo aprendeu. Os números da época inteira confirmam os das rodadas curtas de 200 passos (tabela abaixo).
 
 Para comparar uma otimização com esta linha: tokens/s deve subir e memória de pico cair, com val loss e BPB praticamente iguais para o mesmo número de tokens. A explicação de cada otimização está em [`docs/OPTIMIZATIONS_EXPLAINED.md`](docs/OPTIMIZATIONS_EXPLAINED.md).
+
+### Otimizações: antes e depois (Apple M4, MPS)
+
+Rodadas curtas de 200 passos (`--max-steps 200 --checkpoint-every 0 --eval-freq 100`), mesma semente, cada uma em uma pasta própria. Tokens/s é a vazão média sem o 1º passo (onde ficam o início dos workers e a compilação).
+
+| Configuração | Tokens/s | vs. vanilla | Pico de memória | Val loss (passo 100) |
+|---|---|---|---|---|
+| `--vanilla` | 9.351 | — | 4,07 GB | 7,011 |
+| `--vanilla --atencao flash` | 9.124 | −2% | 4,07 GB | 7,011 |
+| `… --precisao fp16` | 9.436 | +1% | 4,16 GB | 7,011 |
+| `… --adamw-fused` | 9.769 | +4% | 4,16 GB | 7,011 |
+| todas (padrão) | **15.435** | **+65%** | **2,74 GB** | 7,011 |
+| `--vanilla --compile` (só compile) | 13.416 | +43% | 2,93 GB | 7,011 |
+
+Leitura (uma rodada por configuração, então diferenças de poucos % são ruído):
+
+- **`torch.compile` é quase todo o ganho no Mac**, em vazão e em memória: ele junta operações em kernels maiores (LayerNorm, GELU, softmax, cross-entropy) e deixa de guardar os tensores intermediários entre elas.
+- **SDPA sozinho não muda nada aqui**: no MPS não há o kernel FlashAttention da CUDA, e com contexto 256 a matriz T × T é pequena perto do resto. A conta é a mesma da atenção do livro (as losses batem; ver `tests/test_otimizacoes.py`).
+- **fp16 quase não ajuda no MPS** (não há Tensor Cores como na T4), e o pico de memória até sobe um pouco: a maior coisa na memória são os logits (64 × 256 × 16.000 ≈ 1 GB em fp32), e a cross-entropy volta a calcular em fp32 dentro do autocast.
+- **AdamW fused**: ganho pequeno; com 11M de parâmetros em poucas dezenas de tensores, o otimizador é uma parte pequena do passo.
+- As losses são iguais em todas as configurações: as otimizações mudam a velocidade, não o que o modelo aprende.
+
+Numa T4 os números serão outros (fp16 com Tensor Cores e o kernel memory-efficient do SDPA costumam pesar bem mais); vale repetir a tabela lá com os mesmos comandos.
 
 ## Estrutura
 
@@ -106,7 +156,7 @@ Para comparar uma otimização com esta linha: tokens/s deve subir e memória de
 | `src/atividade1/tokenizer.py` | `TokenizadorUFCG` (interface do tiktoken), fertilidade | 3 |
 | `src/atividade1/data.py` | pré-tokenização, `GPTDatasetV1`, `GPTDatasetTokens`, `criar_dataloader`, `lotes_da_epoca` | 4, 5, 6, 8 |
 | `src/atividade1/models/base_model.py` | `BasicModel`: monta o modelo base (`TransformerBlock` + `BasicModel`), igual ao `GPTModel` do livro (caps. 3–4), sem otimizações | 7 |
-| `src/atividade1/models/attention/` | módulos de atenção: `multi_head_attention.py` (`MultiHeadAttention` do livro, versão ingênua) | 7 |
+| `src/atividade1/models/attention/` | módulos de atenção: `multi_head_attention.py` (`MultiHeadAttention` do livro, versão ingênua) e `flash_attention.py` (`FlashMultiHeadAttention`: QKV unificado + SDPA); `ATENCOES` liga o nome de `--atencao` à classe | 7 |
 | `src/atividade1/models/feed_forward/` | módulos feed-forward: `feed_forward.py` (`FeedForward` denso e `GELU` do livro) | 7 |
 | `src/atividade1/models/normalization.py` | `LayerNorm` do livro | 7 |
 | `src/atividade1/models/utils.py` | `generate_text_simple` e `contar_parametros` (servem para qualquer modelo) | 7 |
@@ -115,7 +165,7 @@ Para comparar uma otimização com esta linha: tokens/s deve subir e memória de
 | `src/atividade1/metrics.py` | bits por byte | 9 |
 | `src/atividade1/runs.py` | pastas numeradas por treino (`model-01`, `model-02`, ...) | |
 | `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar`, `inferir` | |
-| `tests/` | testes do dataset, dataloader, modelo e checkpoint (`pytest`) | |
+| `tests/` | testes do dataset, dataloader, modelo, checkpoint e otimizações (`pytest`) | |
 | `docs/OPTIMIZATIONS_EXPLAINED.md` | explicação das otimizações (QKV unificado, FlashAttention, precisão mista, AdamW fused, `torch.compile`) | |
 
 O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache 2.0, Sebastian Raschka) para dentro do projeto, para que as modificações da atividade possam ser feitas direto no código.
@@ -128,4 +178,5 @@ O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache
 - [x] Registrar loss, tokens/s e memória de pico (`historico.json` de cada treino).
 - [x] Uma pasta por treino (`artifacts/model-NN`) e inferência (`atividade1-inferir`).
 - [ ] Graduação: decodificação (temperatura, top-k, top-p) e a modificação do menu.
-- [ ] Pós: precisão mista e FlashAttention no vanilla, depois os dois MoE e a modificação à escolha.
+- [x] Pós, treino 1: precisão mista fp16 + GradScaler, FlashAttention (SDPA), AdamW fused e `torch.compile`, com tokens/s e memória antes e depois.
+- [ ] Pós: os dois MoE e a modificação à escolha.

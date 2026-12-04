@@ -1,4 +1,5 @@
-"""Treino dos modelos: o loop do cap. 5 do livro (sem otimizações), com checkpoint e retomada.
+"""Treino dos modelos: o loop do cap. 5 do livro, com checkpoint, retomada e otimizações opcionais
+(precisão mista com GradScaler e `torch.compile`).
 
 As funções de loss e de amostra foram adaptadas de `llms_from_scratch.ch05`:
 Copyright (c) Sebastian Raschka, Apache License 2.0 (https://github.com/rasbt/LLMs-from-scratch).
@@ -8,6 +9,7 @@ import json
 import resource
 import sys
 import time
+from contextlib import nullcontext
 
 import torch
 
@@ -83,12 +85,21 @@ class ModelTrainer:
         historico_extra: informações fixas que vão no topo do histórico (ex.: config e argumentos).
         metadados: valores que precisam ser iguais para retomar (ex.: config e batch size).
             São gravados no checkpoint e conferidos em `load_checkpoint`.
+        precisao: "fp32" (padrão, sem precisão mista), "fp16" (autocast em float16 + GradScaler,
+            para GPUs sem bf16 como a T4) ou "bf16" (autocast em bfloat16, sem GradScaler).
+        compilar: usa `torch.compile(model)` no forward de treino e avaliação. `self.model`
+            continua sendo o módulo original (checkpoints e geração não mudam).
     """
+
+    PRECISOES = {"fp32": None, "fp16": torch.float16, "bf16": torch.bfloat16}
 
     def __init__(self, model, optimizer, train_loader, val_loader, device, tokenizer, *,
                  eval_freq=5, eval_iter=5, start_context="Este trabalho tem como objetivo",
                  lotes_da_epoca=None, checkpoint_path=None, checkpoint_every=None,
-                 historico_path=None, historico_extra=None, metadados=None):
+                 historico_path=None, historico_extra=None, metadados=None,
+                 precisao="fp32", compilar=False):
+        if precisao not in self.PRECISOES:
+            raise ValueError(f"precisao deve ser uma de {list(self.PRECISOES)}, não {precisao!r}")
         self.model = model
         self.optimizer = optimizer
         self.train_loader = train_loader
@@ -104,6 +115,15 @@ class ModelTrainer:
         self.historico_path = historico_path
         self.historico_extra = historico_extra or {}
         self.metadados = metadados or {}
+
+        # Otimizações: precisão mista e compilação
+        self.precisao = precisao
+        self.compilar = compilar
+        # Mesmos pesos; o compilado só troca como o forward é executado
+        self._modelo_forward = torch.compile(model) if compilar else model
+        # Com fp16, os gradientes pequenos viram zero (underflow). O GradScaler multiplica a loss
+        # antes do backward e divide os gradientes antes do step. Desligado, ele não faz nada.
+        self.scaler = torch.amp.GradScaler(self.device.type, enabled=(precisao == "fp16"))
 
         # Progresso do treino (é o que vai para o checkpoint)
         self.global_step = -1          # último passo concluído (-1 = nenhum)
@@ -187,11 +207,13 @@ class ModelTrainer:
     def train_step(self, input_batch, target_batch):
         """Um passo de otimização: forward, backward e atualização dos pesos."""
         self.optimizer.zero_grad()
-        loss = calc_loss_batch(input_batch, target_batch, self.model, self.device)
+        with self._autocast():
+            loss = calc_loss_batch(input_batch, target_batch, self._modelo_forward, self.device)
         self._medir_memoria()   # depois do forward: ativações guardadas para o backward
-        loss.backward()
+        self.scaler.scale(loss).backward()   # sem fp16, scale(loss) é a própria loss
         self._medir_memoria()   # depois do backward: gradientes alocados
-        self.optimizer.step()
+        self.scaler.step(self.optimizer)     # sem fp16, é só optimizer.step()
+        self.scaler.update()
         self.tokens_seen += input_batch.numel()
         self.global_step += 1
         self.lote_na_epoca += 1
@@ -202,10 +224,10 @@ class ModelTrainer:
     def evaluate(self, tokens_por_s=None):
         """Estima as losses de treino e validação em `eval_iter` lotes e guarda no histórico."""
         self.model.eval()
-        with torch.no_grad():
-            train_loss = calc_loss_loader(self.train_loader, self.model, self.device,
+        with torch.no_grad(), self._autocast():
+            train_loss = calc_loss_loader(self.train_loader, self._modelo_forward, self.device,
                                           num_batches=self.eval_iter)
-            val_loss = calc_loss_loader(self.val_loader, self.model, self.device,
+            val_loss = calc_loss_loader(self.val_loader, self._modelo_forward, self.device,
                                         num_batches=self.eval_iter)
         self.model.train()
 
@@ -217,6 +239,13 @@ class ModelTrainer:
         print(f"Ep {self.epoca + 1} (Step {self.global_step:06d}): "
               f"Train loss {train_loss:.3f}, Val loss {val_loss:.3f}{vazao}", flush=True)
         return train_loss, val_loss
+
+    def _autocast(self):
+        """Contexto de precisão mista (forward em fp16/bf16); com fp32 não faz nada."""
+        dtype = self.PRECISOES[self.precisao]
+        if dtype is None:
+            return nullcontext()
+        return torch.autocast(device_type=self.device.type, dtype=dtype)
 
     def generate_sample(self, max_new_tokens=50):
         """Gera uma continuação de `start_context` (greedy) e imprime. Só para conferência."""
@@ -342,6 +371,7 @@ class ModelTrainer:
             "checkpoints": self.checkpoints,
             "duracao_s": self.duracao,
             "rng": self._estado_rng(),
+            "scaler": self.scaler.state_dict(),
             "metadados": self.metadados,
         }
         salvar_checkpoint(caminho, self.model, self.optimizer, self.global_step,
@@ -351,13 +381,8 @@ class ModelTrainer:
     def load_checkpoint(self, caminho=None):
         """Carrega pesos, otimizador e progresso para continuar o treino de onde parou."""
         caminho = caminho or self.checkpoint_path
-        passo, epoca, lote, extra = carregar_checkpoint(caminho, self.model, self.optimizer)
-
-        salvos = extra.get("metadados", {})
-        diferentes = [k for k in self.metadados if k in salvos and salvos[k] != self.metadados[k]]
-        if diferentes:
-            raise ValueError(f"O checkpoint foi salvo com outros valores de {diferentes}: "
-                             f"{ {k: salvos[k] for k in diferentes} }. Retome com os mesmos.")
+        passo, epoca, lote, extra = carregar_checkpoint(caminho, self.model, self.optimizer,
+                                                        conferir=self._conferir_metadados)
 
         self.global_step, self.epoca, self.lote_na_epoca = passo, epoca, lote
         self.tokens_seen = extra["tokens_seen"]
@@ -373,8 +398,17 @@ class ModelTrainer:
         self._duracao_anterior = extra.get("duracao_s", 0.0)
         if "rng" in extra:
             self._restaurar_rng(extra["rng"])
+        if extra.get("scaler"):
+            self.scaler.load_state_dict(extra["scaler"])
         print(f"Retomando de {caminho}: passo {passo} (época {epoca + 1}, "
               f"lote {lote} da época)", flush=True)
+
+    def _conferir_metadados(self, extra):
+        salvos = extra.get("metadados", {})
+        diferentes = [k for k in self.metadados if k in salvos and salvos[k] != self.metadados[k]]
+        if diferentes:
+            raise ValueError(f"O checkpoint foi salvo com outros valores de {diferentes}: "
+                             f"{ {k: salvos[k] for k in diferentes} }. Retome com os mesmos.")
 
     def save_model(self, caminho):
         """Salva só os pesos (o necessário para inferência e avaliação)."""

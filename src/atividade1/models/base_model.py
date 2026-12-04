@@ -12,15 +12,17 @@ Este arquivo monta o modelo (TransformerBlock e BasicModel). As peças ficam nas
 import torch
 import torch.nn as nn
 
-from .attention import MultiHeadAttention
+from .attention import ATENCOES
 from .feed_forward import FeedForward
 from .normalization import LayerNorm
 
 
 class TransformerBlock(nn.Module):
-    def __init__(self, cfg):
+    """`atencao` escolhe o módulo de atenção em `ATENCOES` ("ingenua" = a do livro, "flash" = SDPA)."""
+
+    def __init__(self, cfg, atencao="ingenua"):
         super().__init__()
-        self.att = MultiHeadAttention(
+        self.att = ATENCOES[atencao](
             d_in=cfg["emb_dim"],
             d_out=cfg["emb_dim"],
             context_length=cfg["context_length"],
@@ -51,14 +53,15 @@ class TransformerBlock(nn.Module):
 
 
 class BasicModel(nn.Module):
-    def __init__(self, cfg):
+    def __init__(self, cfg, atencao="ingenua"):
         super().__init__()
+        self.atencao = atencao
         self.tok_emb = nn.Embedding(cfg["vocab_size"], cfg["emb_dim"])
         self.pos_emb = nn.Embedding(cfg["context_length"], cfg["emb_dim"])
         self.drop_emb = nn.Dropout(cfg["drop_rate"])
 
         self.trf_blocks = nn.Sequential(
-            *[TransformerBlock(cfg) for _ in range(cfg["n_layers"])])
+            *[TransformerBlock(cfg, atencao) for _ in range(cfg["n_layers"])])
 
         self.final_norm = LayerNorm(cfg["emb_dim"])
         self.out_head = nn.Linear(cfg["emb_dim"], cfg["vocab_size"], bias=False)

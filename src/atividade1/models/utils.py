@@ -31,6 +31,13 @@ def generate_text_simple(model, idx, max_new_tokens, context_size):
     return idx
 
 
+def detectar_atencao(state_dict):
+    """Descobre, pelos nomes dos pesos, com qual atenção um `modelo.pt` foi treinado."""
+    if any(k.endswith("att.qkv.weight") for k in state_dict):
+        return "flash"
+    return "ingenua"
+
+
 def contar_parametros(model):
     """Total de parâmetros e o total se a cabeça de saída compartilhasse os pesos do embedding."""
     total = sum(p.numel() for p in model.parameters())

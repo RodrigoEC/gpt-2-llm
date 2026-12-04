@@ -4,7 +4,7 @@ import torch
 
 from .. import config
 from ..corpus import localizar_corpus
-from ..models import BasicModel, generate_text_simple
+from ..models import BasicModel, detectar_atencao, generate_text_simple
 from ..runs import resolver
 from ..tokenizer import TokenizadorUFCG
 from ..training import text_to_token_ids, token_ids_to_text
@@ -38,8 +38,9 @@ def main():
     tokenizer = TokenizadorUFCG.do_corpus(localizar_corpus(args.data_dir))
 
     cfg = config.GPT_CONFIG
-    model = BasicModel(cfg)
-    model.load_state_dict(carregar_pesos(caminho))
+    pesos = carregar_pesos(caminho)
+    model = BasicModel(cfg, atencao=detectar_atencao(pesos))  # ingênua ou flash, pelos nomes dos pesos
+    model.load_state_dict(pesos)
     model.to(device)
     model.eval()
 

@@ -18,11 +18,15 @@ def salvar_checkpoint(caminho, model, optimizer, passo, epoca, lote_na_epoca, ex
     os.replace(temporario, caminho)
 
 
-def carregar_checkpoint(caminho, model, optimizer, device=None):
+def carregar_checkpoint(caminho, model, optimizer, device=None, conferir=None):
+    """Carrega pesos e otimizador. `conferir(extra)`, se dado, roda antes de carregar os pesos
+    (para recusar um checkpoint incompatível com uma mensagem clara)."""
     # Carrega na CPU: load_state_dict já copia pesos e estado do otimizador para o dispositivo
     # dos parâmetros, e o estado do gerador aleatório precisa ficar na CPU.
     # weights_only=False porque o checkpoint também guarda listas e o estado do gerador.
     ck = torch.load(caminho, map_location="cpu", weights_only=False)
+    if conferir is not None:
+        conferir(ck["extra"])
     model.load_state_dict(ck["model"])
     optimizer.load_state_dict(ck["optimizer"])
     return ck["passo"], ck["epoca"], ck["lote_na_epoca"], ck["extra"]
