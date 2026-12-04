@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atividade1"
+version = "0.1.0"
+description = "Atividade 1: GPT-2 do zero em português, treinado no corpus de introduções da UFCG"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.2",
+    "numpy",
+    "tokenizers",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+atividade1-pretokenizar = "atividade1.cli.pretokenizar:main"
+atividade1-conferir = "atividade1.cli.conferir:main"
+atividade1-treinar = "atividade1.cli.treinar:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
