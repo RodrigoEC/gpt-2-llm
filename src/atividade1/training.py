@@ -1,5 +1,6 @@
 """Treino dos modelos: o loop do cap. 5 do livro, com checkpoint, retomada e otimizações opcionais
-(precisão mista com GradScaler e `torch.compile`).
+(precisão mista com GradScaler e `torch.compile`). Com um modelo MoE, soma a loss de balanceamento
+à cross-entropy e registra a utilização dos especialistas.
 
 As funções de loss e de amostra foram adaptadas de `llms_from_scratch.ch05`:
 Copyright (c) Sebastian Raschka, Apache License 2.0 (https://github.com/rasbt/LLMs-from-scratch).
@@ -14,6 +15,7 @@ from contextlib import nullcontext
 import torch
 
 from .checkpoint import carregar_checkpoint, salvar_checkpoint
+from .metrics import bits_por_byte, bpb_da_loss, calcular_bytes_por_token
 from .models import generate_text_simple
 
 
@@ -89,6 +91,9 @@ class ModelTrainer:
             para GPUs sem bf16 como a T4) ou "bf16" (autocast em bfloat16, sem GradScaler).
         compilar: usa `torch.compile(model)` no forward de treino e avaliação. `self.model`
             continua sendo o módulo original (checkpoints e geração não mudam).
+        coef_balanceamento: peso α da loss de balanceamento do MoE (Switch Transformer). Só vale
+            para modelos com `usa_moe`; a loss de treino e validação registrada continua sendo
+            só a cross-entropy, comparável com a do modelo denso.
     """
 
     PRECISOES = {"fp32": None, "fp16": torch.float16, "bf16": torch.bfloat16}
@@ -97,7 +102,7 @@ class ModelTrainer:
                  eval_freq=5, eval_iter=5, start_context="Este trabalho tem como objetivo",
                  lotes_da_epoca=None, checkpoint_path=None, checkpoint_every=None,
                  historico_path=None, historico_extra=None, metadados=None,
-                 precisao="fp32", compilar=False):
+                 precisao="fp32", compilar=False, coef_balanceamento=0.01):
         if precisao not in self.PRECISOES:
             raise ValueError(f"precisao deve ser uma de {list(self.PRECISOES)}, não {precisao!r}")
         self.model = model
@@ -125,12 +130,25 @@ class ModelTrainer:
         # antes do backward e divide os gradientes antes do step. Desligado, ele não faz nada.
         self.scaler = torch.amp.GradScaler(self.device.type, enabled=(precisao == "fp16"))
 
+        # MoE: loss de balanceamento e utilização dos especialistas
+        self.usa_moe = getattr(model, "usa_moe", False)
+        self.coef_balanceamento = coef_balanceamento
+        self.moe_historico = []        # um registro por avaliação (ver `_registrar_moe`)
+        self._zerar_acumuladores_moe()
+
+        # BPB: bytes em UTF-8 de cada token (sem `n_vocab`/`eot_id` no tokenizador, fica desligado)
+        self.bytes_por_token = (calcular_bytes_por_token(tokenizer)
+                                if hasattr(tokenizer, "n_vocab") else None)
+        self._tokens_bytes_avaliacao = None  # (tokens, bytes) dos lotes de validação avaliados
+        self.val_bpb_final = None            # BPB na validação inteira, no fim do treino
+
         # Progresso do treino (é o que vai para o checkpoint)
         self.global_step = -1          # último passo concluído (-1 = nenhum)
         self.epoca = 0                 # época atual (começa em 0)
         self.lote_na_epoca = 0         # lotes já usados na época atual
         self.tokens_seen = 0
         self.train_losses, self.val_losses, self.track_tokens_seen = [], [], []
+        self.val_bpbs = []             # BPB de cada avaliação (mesmos lotes da val loss)
         self.tokens_por_s = []         # vazão de cada intervalo entre avaliações
         self.checkpoints = []          # registro de cada checkpoint salvo
         self.tempo_treino = 0.0        # segundos só de passos de treino (sem avaliação etc.)
@@ -208,7 +226,10 @@ class ModelTrainer:
         """Um passo de otimização: forward, backward e atualização dos pesos."""
         self.optimizer.zero_grad()
         with self._autocast():
-            loss = calc_loss_batch(input_batch, target_batch, self._modelo_forward, self.device)
+            if self.usa_moe:
+                loss = self._loss_moe(input_batch, target_batch)
+            else:
+                loss = calc_loss_batch(input_batch, target_batch, self._modelo_forward, self.device)
         self._medir_memoria()   # depois do forward: ativações guardadas para o backward
         self.scaler.scale(loss).backward()   # sem fp16, scale(loss) é a própria loss
         self._medir_memoria()   # depois do backward: gradientes alocados
@@ -218,6 +239,48 @@ class ModelTrainer:
         self.global_step += 1
         self.lote_na_epoca += 1
         return loss
+
+    # ----- MoE ---------------------------------------------------------------
+
+    def _loss_moe(self, input_batch, target_batch):
+        """Cross-entropy + α · (soma das losses de balanceamento dos blocos)."""
+        input_batch, target_batch = input_batch.to(self.device), target_batch.to(self.device)
+        logits, info = self._modelo_forward(input_batch, com_info=True)
+        ce = torch.nn.functional.cross_entropy(logits.flatten(0, 1), target_batch.flatten())
+        # Acumula no dispositivo (sem .item(), que forçaria uma sincronização a cada passo)
+        self._moe_aux += info["aux"].detach().float()
+        self._moe_contagem += info["contagem"].float()
+        self._moe_descartados += info["descartados"].float()
+        self._moe_passos += 1
+        return ce + self.coef_balanceamento * info["aux"]
+
+    def _zerar_acumuladores_moe(self):
+        self._moe_aux = torch.zeros((), device=self.device)
+        self._moe_contagem = 0
+        self._moe_descartados = torch.zeros((), device=self.device)
+        self._moe_passos = 0
+
+    def _registrar_moe(self):
+        """Resume a utilização dos especialistas desde a avaliação anterior.
+
+        `uso[camada][i]` é a fração das escolhas (top_k por token) que foram para o especialista i.
+        Com carga uniforme, todos valem 1/E; colapso é quando poucos ficam com quase tudo.
+        """
+        if not self.usa_moe or not self._moe_passos:
+            return None
+        contagem = self._moe_contagem
+        escolhas = contagem.sum(dim=1, keepdim=True)
+        uso = (contagem / escolhas).cpu()
+        registro = {
+            "passo": self.global_step,
+            "tokens_seen": self.tokens_seen,
+            "aux": (self._moe_aux / self._moe_passos).item() / len(uso),  # média por bloco
+            "uso": uso.tolist(),
+            "descartados": (self._moe_descartados / escolhas.sum()).item(),
+        }
+        self.moe_historico.append(registro)
+        self._zerar_acumuladores_moe()
+        return registro
 
     # ----- avaliação e amostra ---------------------------------------------
 
@@ -233,12 +296,47 @@ class ModelTrainer:
 
         self.train_losses.append(train_loss)
         self.val_losses.append(val_loss)
+        val_bpb = self._bpb_da_val_loss(val_loss)
+        self.val_bpbs.append(val_bpb)
         self.track_tokens_seen.append(self.tokens_seen)
         self.tokens_por_s.append(tokens_por_s)
         vazao = f", {tokens_por_s:,.0f} tok/s" if tokens_por_s else ""
+        moe = self._registrar_moe()
+        if moe:
+            maximo = max(max(camada) for camada in moe["uso"])
+            vazao += (f" | MoE: aux {moe['aux']:.3f}, maior carga {maximo:.0%}, "
+                      f"descartados {moe['descartados']:.1%}")
         print(f"Ep {self.epoca + 1} (Step {self.global_step:06d}): "
-              f"Train loss {train_loss:.3f}, Val loss {val_loss:.3f}{vazao}", flush=True)
+              f"Train loss {train_loss:.3f}, Val loss {val_loss:.3f}"
+              f"{f', Val BPB {val_bpb:.4f}' if val_bpb is not None else ''}{vazao}", flush=True)
         return train_loss, val_loss
+
+    def _bpb_da_val_loss(self, val_loss):
+        """BPB dos mesmos `eval_iter` lotes de validação usados na val loss.
+
+        O val_loader não embaralha, então os lotes são sempre os mesmos: tokens e bytes são
+        contados uma vez só e o BPB sai da val loss sem outro forward.
+        """
+        if self.bytes_por_token is None or len(self.val_loader) == 0:
+            return None
+        if self._tokens_bytes_avaliacao is None:
+            tokens, n_bytes = 0, 0
+            for i, (_, target_batch) in enumerate(self.val_loader):
+                if i >= self.eval_iter:
+                    break
+                tokens += target_batch.numel()
+                n_bytes += self.bytes_por_token[target_batch].sum().item()
+            self._tokens_bytes_avaliacao = (tokens, n_bytes)
+        return bpb_da_loss(val_loss, *self._tokens_bytes_avaliacao)
+
+    def avaliar_bpb_final(self):
+        """BPB na validação inteira (todos os lotes, fp32), guardado no histórico."""
+        if self.bytes_por_token is None:
+            return None
+        self.val_bpb_final = bits_por_byte(self.model, self.val_loader, self.bytes_por_token,
+                                           self.device)
+        self.save_history()
+        return self.val_bpb_final
 
     def _autocast(self):
         """Contexto de precisão mista (forward em fp16/bf16); com fp32 não faz nada."""
@@ -322,9 +420,12 @@ class ModelTrainer:
     @property
     def history(self):
         pico, fonte = self._pico_de_memoria()
+        moe = {"moe": self.moe_historico} if self.usa_moe else {}
         return {
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
+            "val_bpbs": self.val_bpbs,
+            "val_bpb_final": self.val_bpb_final,
             "tokens_seen": self.track_tokens_seen,
             "tokens_por_s": self.tokens_por_s,
             "tokens_por_s_medio": self.tokens_por_s_medio,
@@ -334,6 +435,7 @@ class ModelTrainer:
             "duracao_s": self.duracao,
             "passos": self.global_step + 1,
             "checkpoints": self.checkpoints,
+            **moe,
         }
 
     @property
@@ -362,6 +464,7 @@ class ModelTrainer:
             "tokens_seen": self.tokens_seen,
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
+            "val_bpbs": self.val_bpbs,
             "track_tokens_seen": self.track_tokens_seen,
             "tokens_por_s": self.tokens_por_s,
             "tempo_treino_s": self.tempo_treino,
@@ -372,6 +475,7 @@ class ModelTrainer:
             "duracao_s": self.duracao,
             "rng": self._estado_rng(),
             "scaler": self.scaler.state_dict(),
+            "moe_historico": self.moe_historico,
             "metadados": self.metadados,
         }
         salvar_checkpoint(caminho, self.model, self.optimizer, self.global_step,
@@ -389,6 +493,7 @@ class ModelTrainer:
         self.train_losses = list(extra["train_losses"])
         self.val_losses = list(extra["val_losses"])
         self.track_tokens_seen = list(extra["track_tokens_seen"])
+        self.val_bpbs = list(extra.get("val_bpbs", [None] * len(self.val_losses)))
         self.tokens_por_s = list(extra.get("tokens_por_s", [None] * len(self.val_losses)))
         self.checkpoints = list(extra.get("checkpoints", []))
         self.tempo_treino = extra.get("tempo_treino_s", 0.0)
@@ -400,6 +505,7 @@ class ModelTrainer:
             self._restaurar_rng(extra["rng"])
         if extra.get("scaler"):
             self.scaler.load_state_dict(extra["scaler"])
+        self.moe_historico = list(extra.get("moe_historico", []))
         print(f"Retomando de {caminho}: passo {passo} (época {epoca + 1}, "
               f"lote {lote} da época)", flush=True)
 

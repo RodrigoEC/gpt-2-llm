@@ -19,6 +19,11 @@ def calcular_bytes_por_token(tokenizer):
     return bytes_por_token
 
 
+def bpb_da_loss(loss_media, n_tokens, n_bytes):
+    """Converte a loss média por token (nats) em bits por byte."""
+    return loss_media * n_tokens / (math.log(2) * n_bytes)
+
+
 @torch.no_grad()
 def bits_por_byte(model, loader, bytes_por_token, device, max_lotes=None):
     model.eval()

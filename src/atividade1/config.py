@@ -15,6 +15,14 @@ GPT_CONFIG = {
     "qkv_bias": False,
 }
 
+# Mixture of Experts (treinos 2 e 3): 8 especialistas, top-2, loss de balanceamento do Switch
+MOE = {
+    "num_experts": 8,
+    "top_k": 2,
+    "fator_capacidade": 1.25,   # só no treino; na avaliação nenhum token é descartado
+}
+COEF_BALANCEAMENTO = 0.01      # α da loss auxiliar (Switch Transformer)
+
 BATCH_SIZE = 64  # ajuste conforme a memória da GPU
 LEARNING_RATE = 4e-4
 WEIGHT_DECAY = 0.1

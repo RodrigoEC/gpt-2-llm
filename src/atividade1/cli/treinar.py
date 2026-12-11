@@ -4,6 +4,10 @@ Por padrão usa as quatro otimizações de `ch05/10_llm-training-speed`: atenç�
 `scaled_dot_product_attention` (QKV unificado), precisão mista fp16 com GradScaler, AdamW fused e
 `torch.compile`. `--vanilla` desliga todas (o treino original do livro); cada uma também pode ser
 ligada ou desligada sozinha.
+
+`--feed-forward` troca o FFN denso por um MoE (treinos 2 e 3 da pós):
+`moe-ativos` tem os mesmos parâmetros ativos por token que o denso e `moe-totais` os mesmos
+parâmetros totais.
 """
 
 import argparse
@@ -14,7 +18,8 @@ import torch
 from .. import config
 from ..corpus import conferir_corpus, localizar_corpus
 from ..data import criar_dataloader, lotes_da_epoca, pre_tokenizar
-from ..models import ATENCOES, BasicModel, contar_parametros, detectar_atencao
+from ..models import (ATENCOES, FEED_FORWARDS, BasicModel, contar_parametros,
+                      contar_parametros_ativos, detectar_atencao, detectar_feed_forward)
 from ..runs import nova_execucao, resolver
 from ..tokenizer import TokenizadorUFCG
 from ..training import ModelTrainer
@@ -33,20 +38,36 @@ def criar_adamw(model, args, device):
     return torch.optim.AdamW(model.parameters(), **kwargs)
 
 
-def herdar_otimizacoes(args, caminho_checkpoint):
-    """Na retomada, a atenção e a precisão têm que ser as do treino original.
+def argumentos_moe(args):
+    """Argumentos do MoE, ou None para o FFN denso."""
+    if args.feed_forward == "denso":
+        return None
+    return {"num_experts": args.especialistas, "top_k": args.top_k,
+            "fator_capacidade": args.fator_capacidade}
 
-    A atenção muda os nomes dos pesos, e a precisão muda o GradScaler. Por isso elas vêm do
-    checkpoint (treinos antigos, sem esse registro, eram ingênua + fp32). AdamW fused e compile
-    podem mudar entre execuções: valem os argumentos desta.
+
+def herdar_otimizacoes(args, caminho_checkpoint):
+    """Na retomada, a arquitetura e a precisão têm que ser as do treino original.
+
+    A atenção e o FFN mudam os pesos, e a precisão muda o GradScaler. Por isso eles vêm do
+    checkpoint (treinos antigos, sem esse registro, eram ingênua + fp32 + denso). AdamW fused e
+    compile podem mudar entre execuções: valem os argumentos desta.
     """
     ck = torch.load(caminho_checkpoint, map_location="cpu", weights_only=False)
     salvos = ck.get("extra", {}).get("metadados", {})
     atencao = salvos.get("atencao", detectar_atencao(ck["model"]))
     precisao = salvos.get("precisao", "fp32")
-    if (atencao, precisao) != (args.atencao, args.precisao):
-        print(f"Retomada: usando atencao={atencao} e precisao={precisao}, como no treino original")
-    args.atencao, args.precisao = atencao, precisao
+    feed_forward = salvos.get("feed_forward", "denso")
+    if (atencao, precisao, feed_forward) != (args.atencao, args.precisao, args.feed_forward):
+        print(f"Retomada: usando atencao={atencao}, precisao={precisao} e "
+              f"feed_forward={feed_forward}, como no treino original")
+    args.atencao, args.precisao, args.feed_forward = atencao, precisao, feed_forward
+    if salvos.get("moe"):
+        args.especialistas = salvos["moe"]["num_experts"]
+        args.top_k = salvos["moe"]["top_k"]
+        args.fator_capacidade = salvos["moe"]["fator_capacidade"]
+    if "coef_balanceamento" in salvos:
+        args.coef_balanceamento = salvos["coef_balanceamento"]
 
 
 def main():
@@ -82,6 +103,19 @@ def main():
                       help="parte de todas desligadas (atenção ingênua, fp32, AdamW comum, sem "
                            "compile); as flags acima ainda ligam uma de cada vez, ex.: "
                            "--vanilla --atencao flash")
+    moe = parser.add_argument_group("mixture of experts (treinos 2 e 3)")
+    moe.add_argument("--feed-forward", choices=list(FEED_FORWARDS), default="denso",
+                     help="denso: o FFN do livro; moe-ativos: MoE com os mesmos parâmetros ativos "
+                          "por token (treino 2); moe-totais: MoE com os mesmos parâmetros totais "
+                          "(treino 3)")
+    moe.add_argument("--especialistas", type=int, default=config.MOE["num_experts"])
+    moe.add_argument("--top-k", type=int, default=config.MOE["top_k"])
+    moe.add_argument("--fator-capacidade", type=float, default=config.MOE["fator_capacidade"],
+                     help="capacidade de cada especialista no treino, em múltiplos da carga média "
+                          "(0 = sem descarte)")
+    moe.add_argument("--coef-balanceamento", type=float, default=config.COEF_BALANCEAMENTO,
+                     help="peso α da loss de balanceamento (Switch Transformer); 0 desliga")
+
     # --vanilla só muda os padrões, para que as flags explícitas continuem valendo
     if parser.parse_known_args()[0].vanilla:
         parser.set_defaults(atencao="ingenua", precisao="fp32", adamw_fused=False, compile=False)
@@ -119,9 +153,15 @@ def main():
     caminho_historico = os.path.join(pasta, "historico.json")
 
     torch.manual_seed(config.SEED)
-    model = BasicModel(cfg, atencao=args.atencao)
+    moe_args = argumentos_moe(args)
+    model = BasicModel(cfg, atencao=args.atencao, feed_forward=args.feed_forward, moe=moe_args)
     model.to(device)
-    print(f"Parâmetros: {contar_parametros(model)[0]:,}")
+    parametros = {"total": contar_parametros(model)[0], "ativos": contar_parametros_ativos(model)}
+    print(f"Parâmetros: {parametros['total']:,} no total, {parametros['ativos']:,} ativos por token")
+    if moe_args:
+        print(f"MoE ({args.feed_forward}): {args.especialistas} especialistas, top-{args.top_k}, "
+              f"dimensão oculta {model.trf_blocks[0].ff.dim_oculta}, "
+              f"capacidade {args.fator_capacidade}, α = {args.coef_balanceamento}")
     optimizer = criar_adamw(model, args, device)
     otimizacoes = {"atencao": args.atencao, "precisao": args.precisao,
                    "adamw_fused": args.adamw_fused, "compile": args.compile}
@@ -140,11 +180,16 @@ def main():
         checkpoint_every=args.checkpoint_every or None,
         historico_path=caminho_historico,
         historico_extra={"config": cfg, "args": vars(args), "dispositivo": str(device),
-                         "pasta": pasta, "otimizacoes": otimizacoes},
+                         "pasta": pasta, "otimizacoes": otimizacoes,
+                         "feed_forward": args.feed_forward, "moe_config": moe_args,
+                         "parametros": parametros},
         metadados={"config": cfg, "batch_size": args.batch_size,
-                   "atencao": args.atencao, "precisao": args.precisao},
+                   "atencao": args.atencao, "precisao": args.precisao,
+                   "feed_forward": args.feed_forward, "moe": moe_args,
+                   "coef_balanceamento": args.coef_balanceamento},
         precisao=args.precisao,
         compilar=args.compile,
+        coef_balanceamento=args.coef_balanceamento,
     )
     if args.retomar:
         try:
@@ -157,10 +202,15 @@ def main():
     caminho_modelo = os.path.join(pasta, "modelo.pt")
     trainer.save_model(caminho_modelo)
 
+    print("Calculando o BPB na validação inteira...", flush=True)
+    bpb_final = trainer.avaliar_bpb_final()
+
     vazao = historico["tokens_por_s_medio"]
     print(f"Treino concluído em {historico['duracao_s']:.0f} s "
           f"({historico['tempo_treino_s']:.0f} s só de passos de treino, somando retomadas)")
     print(f"Vazão média: {vazao:,.0f} tokens/s" if vazao else "Vazão média: -")
+    if bpb_final is not None:
+        print(f"BPB na validação inteira: {bpb_final:.4f}")
     print(f"Pico de memória: {historico['memoria_pico_gb']:.2f} GB "
           f"({historico['memoria_pico_fonte']})")
     print(f"Modelo salvo em {caminho_modelo}; histórico em {caminho_historico}")

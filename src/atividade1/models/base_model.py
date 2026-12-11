@@ -13,14 +13,19 @@ import torch
 import torch.nn as nn
 
 from .attention import ATENCOES
-from .feed_forward import FeedForward
+from .feed_forward import FEED_FORWARDS
 from .normalization import LayerNorm
 
 
 class TransformerBlock(nn.Module):
-    """`atencao` escolhe o módulo de atenção em `ATENCOES` ("ingenua" = a do livro, "flash" = SDPA)."""
+    """`atencao` escolhe o módulo de atenção em `ATENCOES` ("ingenua" = a do livro, "flash" = SDPA).
 
-    def __init__(self, cfg, atencao="ingenua"):
+    `feed_forward` escolhe o FFN em `FEED_FORWARDS` ("denso" = o do livro, "moe-ativos" ou
+    "moe-totais"); `moe` são os argumentos do MoE (num_experts, top_k, fator_capacidade).
+    O forward devolve `(x, info)`: `info` é o dicionário do MoE, ou None no FFN denso.
+    """
+
+    def __init__(self, cfg, atencao="ingenua", feed_forward="denso", moe=None):
         super().__init__()
         self.att = ATENCOES[atencao](
             d_in=cfg["emb_dim"],
@@ -29,7 +34,9 @@ class TransformerBlock(nn.Module):
             num_heads=cfg["n_heads"],
             dropout=cfg["drop_rate"],
             qkv_bias=cfg["qkv_bias"])
-        self.ff = FeedForward(cfg)
+        classe_ff = FEED_FORWARDS[feed_forward]
+        self.moe = getattr(classe_ff, "moe", False)
+        self.ff = classe_ff(cfg, **(moe or {})) if self.moe else classe_ff(cfg)
         self.norm1 = LayerNorm(cfg["emb_dim"])
         self.norm2 = LayerNorm(cfg["emb_dim"])
         self.drop_resid = nn.Dropout(cfg["drop_rate"])
@@ -46,33 +53,57 @@ class TransformerBlock(nn.Module):
         shortcut = x
         x = self.norm2(x)
         x = self.ff(x)
+        info = None
+        if self.moe:
+            x, info = x   # o MoE devolve também a loss de balanceamento e as escolhas
         x = self.drop_resid(x)
         x = x + shortcut  # Add the original input back
 
-        return x
+        return x, info
 
 
 class BasicModel(nn.Module):
-    def __init__(self, cfg, atencao="ingenua"):
+    """GPT do livro. `atencao` e `feed_forward` escolhem as peças do bloco (ver TransformerBlock).
+
+    `forward(idx)` devolve os logits. `forward(idx, com_info=True)` devolve `(logits, info)`,
+    com `info` = `{"aux": soma das losses de balanceamento, "contagem": (camadas, E),
+    "descartados": total, "escolhas": [(b, T, top_k) por camada]}` no MoE, ou None no denso.
+    """
+
+    def __init__(self, cfg, atencao="ingenua", feed_forward="denso", moe=None):
         super().__init__()
         self.atencao = atencao
+        self.feed_forward = feed_forward
         self.tok_emb = nn.Embedding(cfg["vocab_size"], cfg["emb_dim"])
         self.pos_emb = nn.Embedding(cfg["context_length"], cfg["emb_dim"])
         self.drop_emb = nn.Dropout(cfg["drop_rate"])
 
         self.trf_blocks = nn.Sequential(
-            *[TransformerBlock(cfg, atencao) for _ in range(cfg["n_layers"])])
+            *[TransformerBlock(cfg, atencao, feed_forward, moe) for _ in range(cfg["n_layers"])])
+        self.usa_moe = self.trf_blocks[0].moe
 
         self.final_norm = LayerNorm(cfg["emb_dim"])
         self.out_head = nn.Linear(cfg["emb_dim"], cfg["vocab_size"], bias=False)
 
-    def forward(self, in_idx):
+    def forward(self, in_idx, com_info=False):
         batch_size, seq_len = in_idx.shape
         tok_embeds = self.tok_emb(in_idx)
         pos_embeds = self.pos_emb(torch.arange(seq_len, device=in_idx.device))
         x = tok_embeds + pos_embeds  # Shape [batch_size, num_tokens, emb_size]
         x = self.drop_emb(x)
-        x = self.trf_blocks(x)
+        infos = []
+        for bloco in self.trf_blocks:
+            x, info = bloco(x)
+            infos.append(info)
         x = self.final_norm(x)
         logits = self.out_head(x)
-        return logits
+        if not com_info:
+            return logits
+        if not self.usa_moe:
+            return logits, None
+        return logits, {
+            "aux": sum(i["aux"] for i in infos),
+            "contagem": torch.stack([i["contagem"] for i in infos]),
+            "descartados": sum(i["descartados"] for i in infos),
+            "escolhas": [i["escolhas"] for i in infos],
+        }

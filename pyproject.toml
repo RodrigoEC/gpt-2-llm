@@ -15,12 +15,14 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+analise = ["pandas", "pyarrow"]  # atividade1-analisar-moe lê o val.parquet
 
 [project.scripts]
 atividade1-pretokenizar = "atividade1.cli.pretokenizar:main"
 atividade1-conferir = "atividade1.cli.conferir:main"
 atividade1-treinar = "atividade1.cli.treinar:main"
 atividade1-inferir = "atividade1.cli.inferir:main"
+atividade1-analisar-moe = "atividade1.cli.analisar_moe:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

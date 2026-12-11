@@ -4,7 +4,7 @@ import torch
 
 from .. import config
 from ..corpus import localizar_corpus
-from ..models import BasicModel, detectar_atencao, generate_text_simple
+from ..models import BasicModel, detectar_atencao, detectar_feed_forward, generate_text_simple
 from ..runs import resolver
 from ..tokenizer import TokenizadorUFCG
 from ..training import text_to_token_ids, token_ids_to_text
@@ -39,7 +39,9 @@ def main():
 
     cfg = config.GPT_CONFIG
     pesos = carregar_pesos(caminho)
-    model = BasicModel(cfg, atencao=detectar_atencao(pesos))  # ingênua ou flash, pelos nomes dos pesos
+    # Atenção (ingênua ou flash) e FFN (denso ou MoE) saem dos nomes e formas dos pesos
+    feed_forward, moe = detectar_feed_forward(pesos, cfg)
+    model = BasicModel(cfg, atencao=detectar_atencao(pesos), feed_forward=feed_forward, moe=moe)
     model.load_state_dict(pesos)
     model.to(device)
     model.eval()

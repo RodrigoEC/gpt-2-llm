@@ -42,3 +42,35 @@ def contar_parametros(model):
     """Total de parâmetros e o total se a cabeça de saída compartilhasse os pesos do embedding."""
     total = sum(p.numel() for p in model.parameters())
     return total, total - model.out_head.weight.numel()
+
+
+def detectar_feed_forward(state_dict, cfg):
+    """Descobre, pelos pesos, qual FFN um `modelo.pt` usa: `(nome, argumentos do MoE ou None)`.
+
+    O número de especialistas sai da forma do roteador, o top_k do buffer `k` e a variação
+    (mesmos ativos ou mesmos totais) da dimensão oculta de cada especialista.
+    """
+    from .feed_forward import FEED_FORWARDS  # import local: feed_forward importa deste pacote
+
+    chave = next((c for c in state_dict if c.endswith("ff.router.weight")), None)
+    if chave is None:
+        return "denso", None
+    prefixo = chave[: -len("router.weight")]
+    num_experts = state_dict[chave].shape[0]
+    top_k = int(state_dict[prefixo + "k"])
+    dim_oculta = state_dict[prefixo + "w1"].shape[-1]
+    for nome, classe in FEED_FORWARDS.items():
+        if getattr(classe, "moe", False) and classe.dim_oculta_para(cfg, num_experts, top_k) == dim_oculta:
+            return nome, {"num_experts": num_experts, "top_k": top_k}
+    raise ValueError(f"MoE com dimensão oculta {dim_oculta} não corresponde a nenhuma variação "
+                     f"de FEED_FORWARDS ({num_experts} especialistas, top-{top_k})")
+
+
+def contar_parametros_ativos(model):
+    """Parâmetros usados por token: o total menos os especialistas que não foram escolhidos."""
+    total = sum(p.numel() for p in model.parameters())
+    inativos = 0
+    for modulo in model.modules():
+        if getattr(modulo, "moe", False) is True and hasattr(modulo, "params_por_especialista"):
+            inativos += (modulo.num_experts - modulo.top_k) * modulo.params_por_especialista()
+    return total - inativos
