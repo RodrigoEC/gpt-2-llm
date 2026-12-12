@@ -1,6 +1,7 @@
-"""Treino dos modelos: o loop do cap. 5 do livro, com checkpoint, retomada e otimizações opcionais
-(precisão mista com GradScaler e `torch.compile`). Com um modelo MoE, soma a loss de balanceamento
-à cross-entropy e registra a utilização dos especialistas.
+"""Treino dos modelos: o loop do cap. 5 do livro com as melhorias do Apêndice D (warmup, cosine
+decay e gradient clipping), checkpoint, retomada e otimizações opcionais (precisão mista com
+GradScaler e `torch.compile`). Com um modelo MoE, soma a loss de balanceamento à cross-entropy e
+registra a utilização dos especialistas.
 
 As funções de loss e de amostra foram adaptadas de `llms_from_scratch.ch05`:
 Copyright (c) Sebastian Raschka, Apache License 2.0 (https://github.com/rasbt/LLMs-from-scratch).
@@ -55,9 +56,9 @@ def calc_loss_loader(data_loader, model, device, num_batches=None):
     return total_loss / num_batches
 
 
-# ---------------------------------------------------------------------------
+# ------------------------------------------------------------------------
 # Treinador
-# ---------------------------------------------------------------------------
+# ------------------------------------------------------------------------
 
 class ModelTrainer:
     """Treina um modelo com o loop do `train_model_simple` do livro.
@@ -94,6 +95,11 @@ class ModelTrainer:
         coef_balanceamento: peso α da loss de balanceamento do MoE (Switch Transformer). Só vale
             para modelos com `usa_moe`; a loss de treino e validação registrada continua sendo
             só a cross-entropy, comparável com a do modelo denso.
+        agenda_lr: função `passo -> lr` (ex.: `AgendaLR`, warmup + cosine decay do Apêndice D)
+            aplicada antes de cada passo. Sem ela, o lr do otimizador fica constante.
+        max_norma_grad: gradient clipping (Apêndice D): limita a norma dos gradientes a este
+            valor, a partir do fim do warmup da `agenda_lr` (ou desde o início, sem agenda).
+            None desliga.
     """
 
     PRECISOES = {"fp32": None, "fp16": torch.float16, "bf16": torch.bfloat16}
@@ -102,7 +108,8 @@ class ModelTrainer:
                  eval_freq=5, eval_iter=5, start_context="Este trabalho tem como objetivo",
                  lotes_da_epoca=None, checkpoint_path=None, checkpoint_every=None,
                  historico_path=None, historico_extra=None, metadados=None,
-                 precisao="fp32", compilar=False, coef_balanceamento=0.01):
+                 precisao="fp32", compilar=False, coef_balanceamento=0.01,
+                 agenda_lr=None, max_norma_grad=None):
         if precisao not in self.PRECISOES:
             raise ValueError(f"precisao deve ser uma de {list(self.PRECISOES)}, não {precisao!r}")
         self.model = model
@@ -130,6 +137,12 @@ class ModelTrainer:
         # antes do backward e divide os gradientes antes do step. Desligado, ele não faz nada.
         self.scaler = torch.amp.GradScaler(self.device.type, enabled=(precisao == "fp16"))
 
+        # Apêndice D: cronograma do learning rate e gradient clipping
+        self.agenda_lr = agenda_lr
+        self.max_norma_grad = max_norma_grad
+        self.inicio_clipping = getattr(agenda_lr, "warmup", 0)
+        self.lr_atual = optimizer.param_groups[0]["lr"]
+
         # MoE: loss de balanceamento e utilização dos especialistas
         self.usa_moe = getattr(model, "usa_moe", False)
         self.coef_balanceamento = coef_balanceamento
@@ -149,6 +162,7 @@ class ModelTrainer:
         self.tokens_seen = 0
         self.train_losses, self.val_losses, self.track_tokens_seen = [], [], []
         self.val_bpbs = []             # BPB de cada avaliação (mesmos lotes da val loss)
+        self.lrs = []                  # learning rate do último passo antes de cada avaliação
         self.tokens_por_s = []         # vazão de cada intervalo entre avaliações
         self.checkpoints = []          # registro de cada checkpoint salvo
         self.tempo_treino = 0.0        # segundos só de passos de treino (sem avaliação etc.)
@@ -224,6 +238,12 @@ class ModelTrainer:
 
     def train_step(self, input_batch, target_batch):
         """Um passo de otimização: forward, backward e atualização dos pesos."""
+        passo = self.global_step + 1
+        if self.agenda_lr is not None:
+            # Apêndice D: warmup linear e depois cosine decay
+            self.lr_atual = self.agenda_lr(passo)
+            for grupo in self.optimizer.param_groups:
+                grupo["lr"] = self.lr_atual
         self.optimizer.zero_grad()
         with self._autocast():
             if self.usa_moe:
@@ -233,6 +253,11 @@ class ModelTrainer:
         self._medir_memoria()   # depois do forward: ativações guardadas para o backward
         self.scaler.scale(loss).backward()   # sem fp16, scale(loss) é a própria loss
         self._medir_memoria()   # depois do backward: gradientes alocados
+        if self.max_norma_grad is not None and passo >= self.inicio_clipping:
+            # Com fp16 os gradientes estão multiplicados pela escala do GradScaler: desfaz antes
+            # de medir a norma. O scaler.step sabe que já foi desfeito (sem fp16, não faz nada).
+            self.scaler.unscale_(self.optimizer)
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=self.max_norma_grad)
         self.scaler.step(self.optimizer)     # sem fp16, é só optimizer.step()
         self.scaler.update()
         self.tokens_seen += input_batch.numel()
@@ -298,6 +323,7 @@ class ModelTrainer:
         self.val_losses.append(val_loss)
         val_bpb = self._bpb_da_val_loss(val_loss)
         self.val_bpbs.append(val_bpb)
+        self.lrs.append(self.lr_atual)
         self.track_tokens_seen.append(self.tokens_seen)
         self.tokens_por_s.append(tokens_por_s)
         vazao = f", {tokens_por_s:,.0f} tok/s" if tokens_por_s else ""
@@ -308,7 +334,8 @@ class ModelTrainer:
                       f"descartados {moe['descartados']:.1%}")
         print(f"Ep {self.epoca + 1} (Step {self.global_step:06d}): "
               f"Train loss {train_loss:.3f}, Val loss {val_loss:.3f}"
-              f"{f', Val BPB {val_bpb:.4f}' if val_bpb is not None else ''}{vazao}", flush=True)
+              f"{f', Val BPB {val_bpb:.4f}' if val_bpb is not None else ''}, "
+              f"lr {self.lr_atual:.2e}{vazao}", flush=True)
         return train_loss, val_loss
 
     def _bpb_da_val_loss(self, val_loss):
@@ -426,6 +453,10 @@ class ModelTrainer:
             "val_losses": self.val_losses,
             "val_bpbs": self.val_bpbs,
             "val_bpb_final": self.val_bpb_final,
+            "lrs": self.lrs,
+            "agenda_lr": (self.agenda_lr.como_dict()
+                          if hasattr(self.agenda_lr, "como_dict") else None),
+            "max_norma_grad": self.max_norma_grad,
             "tokens_seen": self.track_tokens_seen,
             "tokens_por_s": self.tokens_por_s,
             "tokens_por_s_medio": self.tokens_por_s_medio,
@@ -465,6 +496,7 @@ class ModelTrainer:
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
             "val_bpbs": self.val_bpbs,
+            "lrs": self.lrs,
             "track_tokens_seen": self.track_tokens_seen,
             "tokens_por_s": self.tokens_por_s,
             "tempo_treino_s": self.tempo_treino,
@@ -494,6 +526,7 @@ class ModelTrainer:
         self.val_losses = list(extra["val_losses"])
         self.track_tokens_seen = list(extra["track_tokens_seen"])
         self.val_bpbs = list(extra.get("val_bpbs", [None] * len(self.val_losses)))
+        self.lrs = list(extra.get("lrs", [None] * len(self.val_losses)))
         self.tokens_por_s = list(extra.get("tokens_por_s", [None] * len(self.val_losses)))
         self.checkpoints = list(extra.get("checkpoints", []))
         self.tempo_treino = extra.get("tempo_treino_s", 0.0)

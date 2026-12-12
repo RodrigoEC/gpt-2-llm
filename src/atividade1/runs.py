@@ -1,7 +1,9 @@
-"""Pastas numeradas por treino: {work_dir}/model-01, model-02, ...
+"""Uma pasta por treino em {work_dir}: com nome (`--nome moe_ativos`) ou numerada (model-01, ...).
 
-Cada treino novo ganha a próxima pasta livre, com o seu checkpoint.pt, historico.json e
-modelo.pt. Os ids pré-tokenizados (*.npy) continuam em {work_dir}, compartilhados por todos.
+Cada treino novo ganha a sua pasta, com o seu checkpoint.pt, historico.json e modelo.pt. Sem
+`--nome`, a pasta é a próxima `model-NN` livre. Os ids pré-tokenizados (*.npy) continuam em
+{work_dir}, compartilhados por todos. Qualquer subpasta com um desses arquivos conta como treino,
+então dá para renomear as pastas à vontade.
 """
 
 import os
@@ -9,25 +11,39 @@ import re
 
 PREFIXO = "model-"
 _PADRAO = re.compile(rf"^{PREFIXO}(\d+)$")
+_ARQUIVOS_DE_TREINO = ("checkpoint.pt", "historico.json", "modelo.pt")
+
+
+def _ultima_modificacao(pasta):
+    tempos = [os.path.getmtime(os.path.join(pasta, a))
+              for a in _ARQUIVOS_DE_TREINO if os.path.exists(os.path.join(pasta, a))]
+    return max(tempos, default=os.path.getmtime(pasta))
 
 
 def listar_execucoes(work_dir):
-    """Nomes das pastas de treino existentes, em ordem numérica."""
+    """Nomes das pastas de treino existentes, da mais antiga para a mais recente."""
     if not os.path.isdir(work_dir):
         return []
-    numeradas = []
+    pastas = []
     for nome in os.listdir(work_dir):
-        m = _PADRAO.match(nome)
-        if m and os.path.isdir(os.path.join(work_dir, nome)):
-            numeradas.append((int(m.group(1)), nome))
-    return [nome for _, nome in sorted(numeradas)]
+        pasta = os.path.join(work_dir, nome)
+        if os.path.isdir(pasta) and (_PADRAO.match(nome) or any(
+                os.path.exists(os.path.join(pasta, a)) for a in _ARQUIVOS_DE_TREINO)):
+            pastas.append((_ultima_modificacao(pasta), nome))
+    return [nome for _, nome in sorted(pastas)]
 
 
-def nova_execucao(work_dir):
-    """Cria e devolve a próxima pasta livre (model-01 se ainda não houver nenhuma)."""
-    existentes = listar_execucoes(work_dir)
-    numero = int(_PADRAO.match(existentes[-1]).group(1)) + 1 if existentes else 1
-    pasta = os.path.join(work_dir, f"{PREFIXO}{numero:02d}")
+def nova_execucao(work_dir, nome=None):
+    """Cria e devolve a pasta de um treino novo: `nome`, ou a próxima `model-NN` livre."""
+    if nome is None:
+        numeros = [int(m.group(1)) for n in os.listdir(work_dir) if (m := _PADRAO.match(n))] \
+            if os.path.isdir(work_dir) else []
+        nome = f"{PREFIXO}{max(numeros, default=0) + 1:02d}"
+    elif not nome or os.sep in nome or nome in (".", ".."):
+        raise ValueError(f"nome de treino inválido: {nome!r}")
+    pasta = os.path.join(work_dir, nome)
+    if os.path.exists(pasta):
+        raise FileExistsError(f"{pasta} já existe (use --retomar {nome} para continuar esse treino)")
     os.makedirs(pasta)
     return pasta
 
@@ -45,7 +61,7 @@ def resolver(work_dir, alvo, arquivo):
     """Transforma o que o usuário passou em (pasta, caminho do arquivo).
 
     `alvo` pode ser: None/"auto" (treino mais recente que tenha `arquivo`), o nome de um
-    treino ("model-01"), uma pasta, ou o caminho direto de um arquivo.
+    treino ("moe_ativos", "model-01"), uma pasta, ou o caminho direto de um arquivo.
     """
     if alvo in (None, "auto"):
         pasta = ultima_execucao(work_dir, com_arquivo=arquivo)

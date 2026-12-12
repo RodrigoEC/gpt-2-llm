@@ -1,0 +1,35 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Pasta do treino: artifacts/moe_totais
+Parâmetros: 11,429,376 no total, 9,847,296 ativos por token
+MoE (moe-totais): 8 especialistas, top-2, dimensão oculta 128, capacidade 1.25, α = 0.01
+Otimizações: atencao=flash, precisao=fp16, adamw_fused=True, compile=True
+Learning rate (Apêndice D): warmup de 335 passos (3e-05 → 4e-04), cosine decay até 1e-06 no passo 1675
+Gradient clipping: norma 1.0
+W1211 23:38:41.794000 8089 site-packages/torch/_inductor/utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+Ep 1 (Step 000000): Train loss 9.832, Val loss 9.828, Val BPB 2.9100, lr 3.00e-05 | MoE: aux 1.009, maior carga 18%, descartados 0.7%
+Ep 1 (Step 000167): Train loss 7.191, Val loss 7.279, Val BPB 2.1554, lr 2.14e-04, 15,155 tok/s | MoE: aux 1.017, maior carga 15%, descartados 2.1%
+Checkpoint salvo (Step 000199, 200 passos feitos)
+Ep 1 (Step 000334): Train loss 6.567, Val loss 6.645, Val BPB 1.9674, lr 3.99e-04, 15,168 tok/s | MoE: aux 1.009, maior carga 17%, descartados 1.1%
+Checkpoint salvo (Step 000399, 400 passos feitos)
+Ep 1 (Step 000501): Train loss 6.118, Val loss 6.219, Val BPB 1.8413, lr 3.85e-04, 14,590 tok/s | MoE: aux 0.998, maior carga 14%, descartados 0.1%
+Checkpoint salvo (Step 000599, 600 passos feitos)
+Ep 1 (Step 000668): Train loss 5.809, Val loss 5.962, Val BPB 1.7653, lr 3.42e-04, 14,827 tok/s | MoE: aux 0.996, maior carga 15%, descartados 0.0%
+Checkpoint salvo (Step 000799, 800 passos feitos)
+Ep 1 (Step 000835): Train loss 5.699, Val loss 5.798, Val BPB 1.7166, lr 2.78e-04, 14,858 tok/s | MoE: aux 0.996, maior carga 15%, descartados 0.0%
+Checkpoint salvo (Step 000999, 1000 passos feitos)
+Ep 1 (Step 001002): Train loss 5.541, Val loss 5.690, Val BPB 1.6846, lr 2.02e-04, 14,823 tok/s | MoE: aux 0.996, maior carga 15%, descartados 0.0%
+Ep 1 (Step 001169): Train loss 5.530, Val loss 5.618, Val BPB 1.6636, lr 1.26e-04, 14,772 tok/s | MoE: aux 0.997, maior carga 15%, descartados 0.0%
+Checkpoint salvo (Step 001199, 1200 passos feitos)
+Ep 1 (Step 001336): Train loss 5.469, Val loss 5.580, Val BPB 1.6522, lr 6.08e-05, 14,816 tok/s | MoE: aux 0.997, maior carga 15%, descartados 0.0%
+Checkpoint salvo (Step 001399, 1400 passos feitos)
+Ep 1 (Step 001503): Train loss 5.442, Val loss 5.565, Val BPB 1.6477, lr 1.70e-05, 14,650 tok/s | MoE: aux 0.997, maior carga 15%, descartados 0.0%
+Checkpoint salvo (Step 001599, 1600 passos feitos)
+Ep 1 (Step 001670): Train loss 5.441, Val loss 5.562, Val BPB 1.6468, lr 1.01e-06, 14,702 tok/s | MoE: aux 0.997, maior carga 15%, descartados 0.0%
+Este trabalho tem como objetivo de um dos dados de um sistema de um dos recursos naturais, a partir de um sistema de um sistema de um sistema de um sistema de um sistema de um sistema de um sistema de um sistema de um sistema de um sistema de um sistema de um
+Calculando o BPB na validação inteira...
+Treino concluído em 1944 s (1863 s só de passos de treino, somando retomadas)
+Vazão média: 14,833 tokens/s
+BPB na validação inteira: 1.5730
+Pico de memória: 2.72 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/moe_totais/modelo.pt; histórico em artifacts/moe_totais/historico.json

@@ -1,4 +1,8 @@
-"""Treina o modelo base (BasicModel) com o loop do cap. 5 do livro.
+"""Treina o modelo base (BasicModel) com o loop do cap. 5 do livro e as melhorias do Apêndice D.
+
+O learning rate segue o Apêndice D: warmup linear nos primeiros 20% dos passos (de 3e-5 até `--lr`)
+e depois cosine decay até 1e-6, com gradient clipping (norma 1,0) a partir do fim do warmup.
+`--agenda constante --max-norma-grad 0` volta ao loop do cap. 5 (lr fixo, sem clipping).
 
 Por padrão usa as quatro otimizações de `ch05/10_llm-training-speed`: atenção com
 `scaled_dot_product_attention` (QKV unificado), precisão mista fp16 com GradScaler, AdamW fused e
@@ -15,7 +19,8 @@ import os
 
 import torch
 
-from .. import config
+from .. import agenda, config
+from ..agenda import AgendaLR
 from ..corpus import conferir_corpus, localizar_corpus
 from ..data import criar_dataloader, lotes_da_epoca, pre_tokenizar
 from ..models import (ATENCOES, FEED_FORWARDS, BasicModel, contar_parametros,
@@ -68,13 +73,36 @@ def herdar_otimizacoes(args, caminho_checkpoint):
         args.fator_capacidade = salvos["moe"]["fator_capacidade"]
     if "coef_balanceamento" in salvos:
         args.coef_balanceamento = salvos["coef_balanceamento"]
+    # O cronograma do lr e o clipping são os do treino original (os treinos de antes do
+    # Apêndice D, sem esse registro, usavam lr constante e nenhum clipping)
+    args.agenda_salva = salvos.get("agenda_lr")
+    args.agenda = "cosseno" if args.agenda_salva else "constante"
+    args.max_norma_grad = salvos.get("max_norma_grad") or 0
+
+
+def criar_agenda(args, passos_por_epoca):
+    """AgendaLR do Apêndice D (ou None, com `--agenda constante`).
+
+    A curva cobre o treino inteiro: `--epochs` épocas, ou `--max-steps` passos se for menor.
+    Na retomada, vale a curva salva no checkpoint.
+    """
+    if args.agenda == "constante":
+        return None
+    if getattr(args, "agenda_salva", None):
+        return AgendaLR(**args.agenda_salva)
+    total = passos_por_epoca * args.epochs
+    if args.max_steps is not None:
+        total = min(total, args.max_steps)
+    return AgendaLR(total_passos=total, lr_pico=args.lr, lr_inicial=args.lr_inicial,
+                    lr_minimo=args.lr_minimo, fracao_warmup=args.fracao_warmup)
 
 
 def main():
     parser = parser_base(__doc__)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=config.BATCH_SIZE)
-    parser.add_argument("--lr", type=float, default=config.LEARNING_RATE)
+    parser.add_argument("--lr", type=float, default=config.LEARNING_RATE,
+                        help="learning rate de pico (com --agenda constante, o lr fixo)")
     parser.add_argument("--weight-decay", type=float, default=config.WEIGHT_DECAY)
     parser.add_argument("--eval-freq", type=int, default=167,
                         help="avalia a cada N passos (padrão 167: ~10%% da época de 1.675 passos)")
@@ -86,8 +114,24 @@ def main():
     parser.add_argument("--checkpoint-every", type=int, default=200,
                         help="salva checkpoint.pt na pasta do treino a cada N passos (0 desliga)")
     parser.add_argument("--retomar", nargs="?", const="auto", default=None, metavar="TREINO",
-                        help="continua um treino: nome (ex.: model-01), pasta ou checkpoint.pt; "
+                        help="continua um treino: nome (ex.: moe_ativos), pasta ou checkpoint.pt; "
                              "sem valor, o treino mais recente")
+    parser.add_argument("--nome", default=None,
+                        help="nome da pasta do treino novo em {work-dir}/ (ex.: moe_ativos); "
+                             "sem ele, a próxima model-NN")
+
+    apd = parser.add_argument_group("loop de treino do Apêndice D (padrão: ligado)")
+    apd.add_argument("--agenda", choices=["cosseno", "constante"], default="cosseno",
+                     help="cosseno: warmup linear + cosine decay (Apêndice D), com pico em --lr; "
+                          "constante: lr fixo em --lr (loop do cap. 5)")
+    apd.add_argument("--fracao-warmup", type=float, default=agenda.FRACAO_WARMUP,
+                     help="fração dos passos com warmup linear (padrão 0,2, como no livro)")
+    apd.add_argument("--lr-inicial", type=float, default=agenda.LR_INICIAL,
+                     help="lr no primeiro passo do warmup")
+    apd.add_argument("--lr-minimo", type=float, default=agenda.LR_MINIMO,
+                     help="lr no fim do cosine decay")
+    apd.add_argument("--max-norma-grad", type=float, default=agenda.MAX_NORMA_GRAD,
+                     help="gradient clipping depois do warmup (0 desliga)")
 
     otim = parser.add_argument_group("otimizações (padrão: todas ligadas)")
     otim.add_argument("--atencao", choices=sorted(ATENCOES), default="flash",
@@ -139,7 +183,9 @@ def main():
                                   drop_last=False, num_workers=args.num_workers, pin_memory=pin)
     print(f"Treino: {len(train_loader):,} lotes por época | Validação: {len(val_loader):,} lotes")
 
-    # Cada treino novo vai para a próxima pasta {work-dir}/model-NN; --retomar reusa a pasta dele
+    # Cada treino novo vai para {work-dir}/<nome> (ou a próxima model-NN); --retomar reusa a pasta dele
+    if args.retomar and args.nome:
+        raise SystemExit("Use --nome só para treinos novos; para continuar um, --retomar NOME.")
     if args.retomar:
         try:
             pasta, caminho_checkpoint = resolver(args.work_dir, args.retomar, "checkpoint.pt")
@@ -147,7 +193,10 @@ def main():
             raise SystemExit(f"Não dá para retomar: {erro}")
         herdar_otimizacoes(args, caminho_checkpoint)
     else:
-        pasta = nova_execucao(args.work_dir)
+        try:
+            pasta = nova_execucao(args.work_dir, args.nome)
+        except (FileExistsError, ValueError) as erro:
+            raise SystemExit(f"Não dá para criar o treino: {erro}")
         caminho_checkpoint = os.path.join(pasta, "checkpoint.pt")
     print(f"Pasta do treino: {pasta}")
     caminho_historico = os.path.join(pasta, "historico.json")
@@ -166,6 +215,15 @@ def main():
     otimizacoes = {"atencao": args.atencao, "precisao": args.precisao,
                    "adamw_fused": args.adamw_fused, "compile": args.compile}
     print("Otimizações:", ", ".join(f"{k}={v}" for k, v in otimizacoes.items()))
+    agenda_lr = criar_agenda(args, len(train_loader))
+    max_norma_grad = args.max_norma_grad or None
+    if agenda_lr is not None:
+        print(f"Learning rate (Apêndice D): warmup de {agenda_lr.warmup} passos "
+              f"({agenda_lr.lr_inicial:.0e} → {agenda_lr.lr_pico:.0e}), cosine decay até "
+              f"{agenda_lr.lr_minimo:.0e} no passo {agenda_lr.total_passos}")
+    else:
+        print(f"Learning rate constante: {args.lr:.0e}")
+    print(f"Gradient clipping: {f'norma {max_norma_grad}' if max_norma_grad else 'desligado'}")
 
 
     def lotes(epoca, pular):
@@ -186,10 +244,14 @@ def main():
         metadados={"config": cfg, "batch_size": args.batch_size,
                    "atencao": args.atencao, "precisao": args.precisao,
                    "feed_forward": args.feed_forward, "moe": moe_args,
-                   "coef_balanceamento": args.coef_balanceamento},
+                   "coef_balanceamento": args.coef_balanceamento,
+                   "agenda_lr": agenda_lr.como_dict() if agenda_lr else None,
+                   "max_norma_grad": max_norma_grad},
         precisao=args.precisao,
         compilar=args.compile,
         coef_balanceamento=args.coef_balanceamento,
+        agenda_lr=agenda_lr,
+        max_norma_grad=max_norma_grad,
     )
     if args.retomar:
         try:

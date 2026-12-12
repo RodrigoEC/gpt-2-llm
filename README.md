@@ -27,7 +27,7 @@ atividade1-pretokenizar
 # 2. confere tokenizador, dataset, dataloaders, modelo, checkpoint e BPB
 atividade1-conferir
 
-# 3. treina o modelo base (1 época, loop do cap. 5 do livro, com as otimizações)
+# 3. treina o modelo base (1 época, loop do cap. 5 + Apêndice D do livro, com as otimizações)
 atividade1-treinar
 atividade1-treinar --vanilla        # o mesmo treino sem nenhuma otimização
 
@@ -49,9 +49,28 @@ Por padrão o treino avalia a cada 167 passos (`--eval-freq 167`), ~10% da époc
 caffeinate -i atividade1-treinar
 ```
 
+### Learning rate e gradient clipping (Apêndice D)
+
+O loop de treino segue o `train_model` do Apêndice D do livro (`src/atividade1/agenda.py` e `ModelTrainer.train_step`):
+
+- **Warmup linear** nos primeiros 20% dos passos: o lr sobe de `3e-5` até o pico (`--lr`, padrão `4e-4`).
+- **Cosine decay** no resto: o lr desce em meia curva de cosseno até `1e-6` no último passo.
+- **Gradient clipping** com norma máxima 1,0, a partir do fim do warmup. Com fp16, os gradientes são tirados da escala do `GradScaler` (`scaler.unscale_`) antes de medir a norma.
+
+Com 1 época (1.675 passos), o warmup dura 335 passos e o lr chega ao pico no passo 335. A curva cobre `--epochs` épocas, ou `--max-steps` passos se for menor (assim uma rodada curta também faz a curva inteira). O weight decay continua em todos os parâmetros, como no livro (`AdamW(model.parameters(), weight_decay=0.1)`).
+
+| Flag (padrão) | O que faz |
+|---|---|
+| `--agenda cosseno` | warmup + cosine decay; `constante` deixa o lr fixo em `--lr` (loop do cap. 5) |
+| `--lr 4e-4` | lr de pico |
+| `--fracao-warmup 0.2`, `--lr-inicial 3e-5`, `--lr-minimo 1e-6` | forma da curva |
+| `--max-norma-grad 1.0` | limite do gradient clipping (`0` desliga) |
+
+`--agenda constante --max-norma-grad 0` reproduz os treinos feitos antes do Apêndice D. O lr de cada avaliação vai para o campo `lrs` do `historico.json` e aparece na linha impressa. Como o lr depende só do passo, a retomada continua no mesmo ponto da curva; a curva e o clipping são lidos do checkpoint (checkpoints de antes do Apêndice D retomam com lr constante e sem clipping).
+
 ### Uma pasta por treino
 
-Cada `atividade1-treinar` novo cria a próxima pasta numerada em `artifacts/`: `model-01`, `model-02`, ... Assim um treino nunca sobrescreve outro. Os ids pré-tokenizados (`train_ids.npy`, `val_ids.npy`) ficam em `artifacts/`, compartilhados por todos os treinos.
+Cada `atividade1-treinar` novo cria a sua pasta em `artifacts/`: com `--nome moe_ativos`, a pasta `artifacts/moe_ativos`; sem `--nome`, a próxima numerada (`model-01`, `model-02`, ...). Um treino nunca sobrescreve outro (se o nome já existe, o comando para). Qualquer pasta com `checkpoint.pt`, `historico.json` ou `modelo.pt` conta como treino, então dá para renomear pastas; sem `--modelo`/`--retomar TREINO`, os comandos usam o treino modificado mais recentemente. Os ids pré-tokenizados (`train_ids.npy`, `val_ids.npy`) ficam em `artifacts/`, compartilhados por todos os treinos.
 
 ```
 artifacts/
@@ -65,6 +84,7 @@ O treino salva `modelo.pt` (só os pesos) na pasta dele no fim, e `historico.jso
 | Campo | Conteúdo |
 |---|---|
 | `train_losses`, `val_losses`, `tokens_seen` | losses e tokens vistos em cada avaliação |
+| `lrs`, `agenda_lr`, `max_norma_grad` | lr do passo de cada avaliação, a curva do lr (Apêndice D) e o limite do gradient clipping |
 | `tokens_por_s` | vazão (tokens/s) de cada intervalo entre avaliações, só com o tempo dos passos de treino |
 | `tokens_por_s_medio` | vazão média do treino todo, sem o 1º passo de cada época (aquecimento: workers do DataLoader e GPU) |
 | `memoria_pico_gb`, `memoria_pico_fonte` | pico de memória e como foi medido: `torch.cuda.max_memory_allocated` na CUDA; no MPS, a memória alocada amostrada depois do forward e do backward de cada passo; na CPU, o pico de memória do processo |
@@ -152,7 +172,9 @@ A retomada continua gravando na pasta do próprio treino (não cria uma nova). U
 
 ## Resultados
 
-Modelo base (`BasicModel`, 11,4M parâmetros), 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, AdamW lr 4e-4. `vanilla-sem-opt` é o treino do livro, sem otimizações (`--vanilla`); `vanilla-opt` é o mesmo treino com as quatro otimizações (o padrão atual). `vanilla-sem-opt` é a referência para comparar as modificações.
+> **Treinos-piloto.** Os treinos desta seção foram feitos antes do Apêndice D, com lr constante (4e-4) e sem gradient clipping. A comparação final precisa refazer todos com o mesmo loop (warmup + cosine decay + clipping, o padrão atual).
+
+Modelo base (`BasicModel`, 11,4M parâmetros), 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, AdamW lr 4e-4 constante. `vanilla-sem-opt` é o treino do livro, sem otimizações (`--vanilla`); `vanilla-opt` é o mesmo treino com as quatro otimizações (o padrão atual). `vanilla-sem-opt` é a referência para comparar as modificações.
 
 | Treino | Dispositivo | Val loss | BPB (val inteira) | Tokens/s | Pico de memória | Tempo |
 |---|---|---|---|---|---|---|
@@ -253,20 +275,22 @@ Numa T4 os números serão outros (fp16 com Tensor Cores e o kernel memory-effic
 | `src/atividade1/models/feed_forward/` | módulos feed-forward: `feed_forward.py` (`FeedForward` denso e `GELU` do livro), `moe.py` (`MoEFeedForward`: roteador top-k, loss de balanceamento, capacidade), `moe_ativos.py` (`MoEMesmosAtivos`, treino 2) e `moe_totais.py` (`MoEMesmosTotais`, treino 3); `FEED_FORWARDS` liga o nome de `--feed-forward` à classe | 7 |
 | `src/atividade1/models/normalization.py` | `LayerNorm` do livro | 7 |
 | `src/atividade1/models/utils.py` | `generate_text_simple`, `contar_parametros`, `contar_parametros_ativos`, `detectar_atencao` e `detectar_feed_forward` (servem para qualquer modelo) | 7 |
-| `src/atividade1/training.py` | `ModelTrainer` (loop do cap. 5 + checkpoint e retomada) e funções de loss do livro | 7, 8 |
+| `src/atividade1/training.py` | `ModelTrainer` (loop do cap. 5 + Apêndice D, checkpoint e retomada) e funções de loss do livro | 7, 8 |
+| `src/atividade1/agenda.py` | `AgendaLR`: warmup linear + cosine decay do learning rate (Apêndice D) | |
 | `src/atividade1/checkpoint.py` | `salvar_checkpoint`, `carregar_checkpoint` | 8 |
 | `src/atividade1/metrics.py` | bits por byte | 9 |
-| `src/atividade1/runs.py` | pastas numeradas por treino (`model-01`, `model-02`, ...) | |
+| `src/atividade1/runs.py` | uma pasta por treino, com nome (`--nome`) ou numerada (`model-01`, ...) | |
 | `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar`, `inferir`, `analisar-moe` | |
-| `tests/` | testes do dataset, dataloader, modelo, checkpoint, otimizações e MoE (`pytest`) | |
+| `tests/` | testes do dataset, dataloader, modelo, checkpoint, otimizações, Apêndice D e MoE (`pytest`) | |
 | `docs/OPTIMIZATIONS_EXPLAINED.md` | explicação das otimizações (QKV unificado, FlashAttention, precisão mista, AdamW fused, `torch.compile`) | |
 
 O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache 2.0, Sebastian Raschka) para dentro do projeto, para que as modificações da atividade possam ser feitas direto no código.
 
 ## Próximos passos (do enunciado)
 
-- [ ] **Loop de treino** do cap. 5 com as melhorias do Apêndice D: warmup linear, cosine decay, gradient clipping e AdamW com weight decay só nas matrizes.
-- [ ] Orçamento de **1 época** (`len(train_loader)` passos), avaliando a loss de validação a cada ~10% do treino.
+- [x] **Loop de treino** do cap. 5 com as melhorias do Apêndice D: warmup linear, cosine decay e gradient clipping (`--agenda`, `--max-norma-grad`). O weight decay fica em todos os parâmetros, como no livro.
+- [x] Orçamento de **1 época** (`len(train_loader)` passos), avaliando a loss de validação a cada ~10% do treino.
+- [ ] Refazer os treinos 1, 2 e 3 com o loop do Apêndice D (os atuais são pilotos com lr constante).
 - [x] **Checkpoint** a cada N passos e retomada (`--checkpoint-every`, `--retomar`).
 - [x] Registrar loss, tokens/s e memória de pico (`historico.json` de cada treino).
 - [x] Uma pasta por treino (`artifacts/model-NN`) e inferência (`atividade1-inferir`).

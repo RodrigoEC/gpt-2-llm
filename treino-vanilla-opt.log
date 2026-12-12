@@ -1,0 +1,33 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Pasta do treino: artifacts/vanilla-opt
+Parâmetros: 11,414,016 no total, 11,414,016 ativos por token
+Otimizações: atencao=flash, precisao=fp16, adamw_fused=True, compile=True
+Learning rate (Apêndice D): warmup de 335 passos (3e-05 → 4e-04), cosine decay até 1e-06 no passo 1675
+Gradient clipping: norma 1.0
+Ep 1 (Step 000000): Train loss 9.845, Val loss 9.848, Val BPB 2.9158, lr 3.00e-05
+Ep 1 (Step 000167): Train loss 7.164, Val loss 7.251, Val BPB 2.1469, lr 2.14e-04, 14,975 tok/s
+Checkpoint salvo (Step 000199, 200 passos feitos)
+Ep 1 (Step 000334): Train loss 6.468, Val loss 6.544, Val BPB 1.9375, lr 3.99e-04, 15,912 tok/s
+Checkpoint salvo (Step 000399, 400 passos feitos)
+Ep 1 (Step 000501): Train loss 6.033, Val loss 6.128, Val BPB 1.8144, lr 3.85e-04, 15,221 tok/s
+Checkpoint salvo (Step 000599, 600 passos feitos)
+Ep 1 (Step 000668): Train loss 5.740, Val loss 5.895, Val BPB 1.7454, lr 3.42e-04, 15,169 tok/s
+Checkpoint salvo (Step 000799, 800 passos feitos)
+Ep 1 (Step 000835): Train loss 5.635, Val loss 5.734, Val BPB 1.6979, lr 2.78e-04, 15,556 tok/s
+Checkpoint salvo (Step 000999, 1000 passos feitos)
+Ep 1 (Step 001002): Train loss 5.479, Val loss 5.626, Val BPB 1.6658, lr 2.02e-04, 15,619 tok/s
+Ep 1 (Step 001169): Train loss 5.464, Val loss 5.551, Val BPB 1.6435, lr 1.26e-04, 14,305 tok/s
+Checkpoint salvo (Step 001199, 1200 passos feitos)
+Ep 1 (Step 001336): Train loss 5.396, Val loss 5.508, Val BPB 1.6308, lr 6.08e-05, 13,974 tok/s
+Checkpoint salvo (Step 001399, 1400 passos feitos)
+Ep 1 (Step 001503): Train loss 5.368, Val loss 5.490, Val BPB 1.6257, lr 1.70e-05, 14,092 tok/s
+Checkpoint salvo (Step 001599, 1600 passos feitos)
+Ep 1 (Step 001670): Train loss 5.368, Val loss 5.487, Val BPB 1.6246, lr 1.01e-06, 14,152 tok/s
+Este trabalho tem como objetivo de um processo de um processo de um processo de um processo de um sistema de um processo de um processo de um sistema de um processo de um sistema de um sistema de um sistema de um processo de um sistema de um sistema de um sistema de um
+Calculando o BPB na validação inteira...
+Treino concluído em 1920 s (1849 s só de passos de treino, somando retomadas)
+Vazão média: 14,864 tokens/s
+BPB na validação inteira: 1.5517
+Pico de memória: 2.74 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/vanilla-opt/modelo.pt; histórico em artifacts/vanilla-opt/historico.json
