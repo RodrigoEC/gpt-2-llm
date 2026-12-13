@@ -33,8 +33,8 @@ atividade1-treinar --vanilla        # o mesmo treino sem nenhuma otimização
 
 # 4. gera texto com o modelo treinado (greedy)
 atividade1-inferir                                   # treino mais recente, contexto padrão
-atividade1-inferir --modelo vanilla-sem-opt --contexto "A educação no Brasil" --max-new-tokens 30
-atividade1-inferir --modelo artifacts/vanilla-sem-opt/checkpoint.pt  # também aceita um .pt (até um checkpoint de treino em andamento)
+atividade1-inferir --modelo rope --contexto "A educação no Brasil" --max-new-tokens 30
+atividade1-inferir --modelo artifacts/rope/checkpoint.pt  # também aceita um .pt (até um checkpoint de treino em andamento)
 ```
 
 A geração é *greedy* (sempre o token mais provável), igual à amostra impressa no fim do treino: o mesmo modelo e o mesmo contexto dão sempre o mesmo texto, e é comum ela entrar em repetições. Uma amostra só não serve para comparar modelos; para isso use a loss de validação e o BPB.
@@ -66,7 +66,7 @@ Com 1 época (1.675 passos), o warmup dura 335 passos e o lr chega ao pico no pa
 | `--fracao-warmup 0.2`, `--lr-inicial 3e-5`, `--lr-minimo 1e-6` | forma da curva |
 | `--max-norma-grad 1.0` | limite do gradient clipping (`0` desliga) |
 
-Os padrões são os do livro. Em 1 época eles deixam o lr médio baixo demais e pioram o resultado. Os treinos da seção [Resultados](#resultados) usam `--lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5`, que ganhou tanto da curva do livro quanto do lr constante (comparação em [Curva do learning rate](#curva-do-learning-rate-livro-vs-ajustada)).
+Os padrões são os do livro. Em 1 época eles deixam o lr médio baixo demais e pioram o resultado. Os treinos da seção [Resultados](#resultados) usam `--lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5`: com o warmup curto e o pico de 1e-3, o lr médio fica em ~5e-4, contra ~2e-4 da curva do livro, e o modelo aprende mais na única época.
 
 `--agenda constante --max-norma-grad 0` reproduz os treinos feitos antes do Apêndice D. O lr de cada avaliação vai para o campo `lrs` do `historico.json` e aparece na linha impressa. Como o lr depende só do passo, a retomada continua no mesmo ponto da curva; a curva e o clipping são lidos do checkpoint (checkpoints de antes do Apêndice D retomam com lr constante e sem clipping).
 
@@ -77,9 +77,16 @@ Cada `atividade1-treinar` novo cria a sua pasta em `artifacts/`: com `--nome moe
 ```
 artifacts/
 ├── train_ids.npy, val_ids.npy
-├── model-01/   checkpoint.pt, historico.json, modelo.pt
-└── model-02/   ...
+├── vanilla-sem-opt/  treino do livro sem otimizações: checkpoint.pt, modelo.pt, historico.json, treino.log
+├── curta-1-vanilla/ ... curta-6-so-compile/   rodadas curtas das otimizações: historico.json, treino.log
+├── vanilla-opt/   treino 1: checkpoint.pt, modelo.pt, historico.json, treino.log,
+│                  avaliacao_contexto.json/.log
+├── moe_ativos/    treino 2: ..., analise_moe.json/.log
+├── moe_totais/    treino 3: ..., analise_moe.json/.log
+└── rope/          treino 4: ..., avaliacao_contexto.json/.log
 ```
+
+Os `.pt` e `.npy` ficam fora do git (`.gitignore`); os JSON e os `.log` de cada treino são versionados, e é deles que saem os números da seção [Resultados](#resultados). `treino.log` é a saída do `atividade1-treinar`; o do `rope` junta a execução interrompida e a retomada.
 
 O treino salva `modelo.pt` (só os pesos) na pasta dele no fim, e `historico.json` junto com cada checkpoint e no fim (assim um treino interrompido também deixa o histórico). O histórico tem:
 
@@ -105,7 +112,7 @@ Por padrão, o treino usa as quatro otimizações pedidas no enunciado (explicad
 | `--adamw-fused` | AdamW num kernel só para todos os parâmetros | `cli/treinar.py` (`criar_adamw`) |
 | `--compile` | `torch.compile` no modelo (os checkpoints continuam com os pesos do modelo original) | `ModelTrainer.__init__` |
 
-`--vanilla` parte de tudo desligado (atenção ingênua do livro, fp32, AdamW comum, sem compile), que é o treino de `vanilla-sem-opt`. As flags acima ainda ligam uma de cada vez, para medir cada ganho separadamente:
+`--vanilla` parte de tudo desligado (atenção ingênua do livro, fp32, AdamW comum, sem compile). As flags acima ainda ligam uma de cada vez, para medir cada ganho separadamente:
 
 ```bash
 atividade1-treinar --vanilla                                  # antes
@@ -187,8 +194,8 @@ Durante o treino, `checkpoint.pt` é salvo na pasta do treino **a cada 200 passo
 Para continuar um treino interrompido:
 
 ```bash
-atividade1-treinar --retomar                       # o treino mais recente (maior model-NN)
-atividade1-treinar --retomar vanilla-sem-opt              # um treino específico
+atividade1-treinar --retomar                       # o treino mais recente
+atividade1-treinar --retomar rope                   # um treino específico
 atividade1-treinar --retomar caminho/checkpoint.pt # ou um arquivo direto
 ```
 
@@ -196,21 +203,21 @@ A retomada continua gravando na pasta do próprio treino (não cria uma nova). U
 
 ## Resultados
 
-Todos os treinos: Apple M4 (MPS), modelo base de 256 dimensões, 4 camadas e 4 cabeças, 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, com as quatro otimizações e o loop do Apêndice D com a **curva ajustada**: `--lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5` (warmup de 83 passos, de 3e-5 a 1e-3, cosine decay até 4e-5 e clipping 1,0). A seção [Curva do learning rate](#curva-do-learning-rate-livro-vs-ajustada) explica por que não usamos a curva padrão do livro. O BPB é calculado depois do treino, na validação inteira (97 lotes, 1,58M tokens). A val loss é a da última avaliação durante o treino (5 lotes, passo 1670).
+Todos os treinos: Apple M4 (MPS), modelo base de 256 dimensões, 4 camadas e 4 cabeças, 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, com as quatro otimizações e o loop do Apêndice D com a **curva ajustada**: `--lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5` (warmup de 83 passos, de 3e-5 a 1e-3, cosine decay até 4e-5 e clipping 1,0). A seção [Learning rate e gradient clipping](#learning-rate-e-gradient-clipping-apêndice-d) explica por que não usamos a curva padrão do livro. O BPB é calculado depois do treino, na validação inteira (97 lotes, 1,58M tokens). A val loss é a da última avaliação durante o treino (5 lotes, passo 1670).
 
 ```bash
-caffeinate -i atividade1-treinar --nome vanilla-opt-lr1e-3 --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5
-caffeinate -i atividade1-treinar --nome moe_ativos-lr1e-3  --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --feed-forward moe-ativos
-caffeinate -i atividade1-treinar --nome moe_totais-lr1e-3  --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --feed-forward moe-totais
-caffeinate -i atividade1-treinar --nome rope-lr1e-3        --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --posicao rope
+caffeinate -i atividade1-treinar --nome vanilla-opt --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5
+caffeinate -i atividade1-treinar --nome moe_ativos  --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --feed-forward moe-ativos
+caffeinate -i atividade1-treinar --nome moe_totais  --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --feed-forward moe-totais
+caffeinate -i atividade1-treinar --nome rope        --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --posicao rope
 ```
 
 | Treino | Parâmetros (totais / ativos) | Val loss | BPB (val inteira) | vs. vanilla | Tokens/s | Pico de memória | Tempo de passos |
 |---|---|---|---|---|---|---|---|
-| 1. `vanilla-opt-lr1e-3` (denso) | 11.414.016 | 4,722 | 1,3392 | — | 14.676 | 2,74 GB | 31 min |
-| 2. `moe_ativos-lr1e-3` (MoE, mesmos ativos) | 17.733.120 / 11.423.232 | 4,633 | 1,3138 | −1,9% | 12.579 (−14%) | 3,21 GB | 36 min |
-| 3. `moe_totais-lr1e-3` (MoE, mesmos totais) | 11.429.376 / 9.847.296 | 4,814 | 1,3658 | +2,0% | 15.689 (+7%) | 2,72 GB | 29 min |
-| 4. `rope-lr1e-3` (RoPE) | 11.348.480 | **4,340** | **1,2279** | **−8,3%** | 14.121 (−4%) | 2,74 GB | 33 min |
+| 1. `vanilla-opt` (denso) | 11.414.016 | 4,722 | 1,3392 | — | 14.676 | 2,74 GB | 31 min |
+| 2. `moe_ativos` (MoE, mesmos ativos) | 17.733.120 / 11.423.232 | 4,633 | 1,3138 | −1,9% | 12.579 (−14%) | 3,21 GB | 36 min |
+| 3. `moe_totais` (MoE, mesmos totais) | 11.429.376 / 9.847.296 | 4,814 | 1,3658 | +2,0% | 15.689 (+7%) | 2,72 GB | 29 min |
+| 4. `rope` (RoPE) | 11.348.480 | **4,340** | **1,2279** | **−8,3%** | 14.121 (−4%) | 2,74 GB | 33 min |
 
 "Tempo de passos" soma só os passos de treino, sem as avaliações e a gravação dos checkpoints. O treino de RoPE foi interrompido no passo 200 e retomado do checkpoint, então o tempo total dele não é comparável.
 
@@ -227,23 +234,7 @@ Leitura (uma rodada por configuração):
 
 - **A ordem é a mesma em todas as avaliações:** RoPE < MoE mesmos ativos < vanilla < MoE mesmos totais. Nenhuma curva cruza outra, então a diferença não é ruído do ponto final.
 - **RoPE é a maior melhora**, com 0,38 a menos de val loss e −8,3% de BPB. A vantagem aparece cedo: −0,46 no passo 167 e −0,49 no passo 334. Saber só a distância entre os tokens ajuda o modelo desde o começo, porque o embedding aprendido precisa descobrir sozinho, posição por posição, o que significa estar em cada lugar. O custo é pequeno: −4% de vazão (girar Q e K em cada camada) e 65.536 parâmetros a menos.
-- **Os MoE repetem o que os pilotos mostraram** (seção [Mixture of Experts](#mixture-of-experts-treinos-2-e-3-apple-m4-mps)).
-
-### Curva do learning rate: livro vs. ajustada
-
-Os mesmos três treinos com três curvas de lr:
-
-| Treino | lr constante 4e-4 (pilotos, sem clipping) | Livro: pico 4e-4, warmup 20%, mínimo 1e-6 | Ajustada: pico 1e-3, warmup 5%, mínimo 4e-5 |
-|---|---|---|---|
-| vanilla | 4,911 / 1,387 | 5,487 / 1,552 | **4,722 / 1,339** |
-| `moe_ativos` | 4,810 / 1,358 | 5,356 / 1,515 | **4,633 / 1,314** |
-| `moe_totais` | 5,000 / 1,417 | 5,562 / 1,573 | **4,814 / 1,366** |
-
-(val loss final / BPB na validação inteira; os treinos da curva do livro estão em `artifacts/{vanilla-opt,moe_ativos,moe_totais}`.)
-
-- **A curva do livro piorou tudo** (+0,56 de val loss contra o lr constante). Ela foi feita para treinos longos, e aqui o modelo está longe de convergir em 1 época: o lr médio cai para ~2e-4, metade do lr constante. O warmup de 20% gasta 335 passos subindo devagar, e o fim da curva, perto de 1e-6, quase não move os pesos.
-- **A curva ajustada ganhou dos dois.** Com o warmup curto e o pico de 1e-3, o lr médio fica em ~5e-4, e o clipping segura os picos de gradiente que um lr mais alto causaria. O decaimento no fim ainda dá o "polimento" final: a val loss cai até o último passo.
-- A ordem entre os treinos é a mesma nas três curvas: a curva muda o quanto cada modelo aprende em 1 época, não qual arquitetura é melhor.
+- **Os MoE** estão analisados na seção [Mixture of Experts](#mixture-of-experts-treinos-2-e-3-apple-m4-mps).
 
 ### RoPE e extrapolação de contexto (treino 4)
 
@@ -255,7 +246,7 @@ Os mesmos três treinos com três curvas de lr:
 | 512 | 4,412 / 1,272 / 82,4 | 0–255: 4,26 · 256–511: 4,56 | não roda |
 | 1024 | 4,658 / 1,343 / 105,4 | 0–255: 4,25 · 256–511: 4,57 · 512–767: 4,85 · 768–1023: 4,96 | não roda |
 
-(JSON completo, com a loss de cada posição, em `artifacts/{rope,vanilla-opt}-lr1e-3/avaliacao_contexto.json`.)
+(JSON completo, com a loss de cada posição, em `artifacts/{rope,vanilla-opt}/avaliacao_contexto.json`.)
 
 - **O RoPE roda além do contexto de treino, mas piora quanto mais longe vai.** As posições 0–255 ficam iguais em qualquer janela (4,25–4,26), e cada faixa de 256 posições depois disso é pior que a anterior: 4,56, 4,85, 4,96. O embedding aprendido não roda: só tem 256 posições.
 - **Por que piora:** os pares rápidos já deram muitas voltas dentro de 256 tokens e não trazem nada novo. Os pares lentos (a partir do 16º) só viram ângulos pequenos no treino, e a distâncias maiores que 256 aparecem ângulos que o modelo nunca viu. As cabeças que usam esses pares para medir "longe" recebem sinais fora da distribuição.
@@ -265,27 +256,20 @@ Os mesmos três treinos com três curvas de lr:
 
 ### Mixture of Experts: treinos 2 e 3 (Apple M4, MPS)
 
-Mesmo orçamento (1 época, 27,4M tokens), mesma semente, mesmas otimizações e mesma curva de lr de `vanilla-opt-lr1e-3`, que é a linha de comparação. MoE com 8 especialistas, top-2, α = 0,01 e capacidade 1,25. Os números estão na tabela principal; a curva ajustada melhorou os três treinos em 0,18–0,19 de val loss em relação aos pilotos, sem mudar a ordem.
+Mesmo orçamento (1 época, 27,4M tokens), mesma semente, mesmas otimizações e mesma curva de lr de `vanilla-opt`, que é a linha de comparação. MoE com 8 especialistas, top-2, α = 0,01 e capacidade 1,25. Os números estão na tabela principal.
 
 - **Mesmos ativos (treino 2): melhor que o denso em todas as avaliações**, com a diferença crescendo de 0,06 para 0,09. Com o mesmo custo por token, 6,3M parâmetros a mais nos FFNs viram capacidade útil.
 - **Mesmos totais (treino 3): pior que o denso em todas as avaliações**, por 0,08 a 0,10. Cada token usa só 1/4 do FFN, e especializar não compensa a perda de computação por token nesta escala. Em troca, é o mais rápido dos quatro (+7% de vazão).
 - **Sem colapso nos dois:** em todas as camadas e avaliações, a carga de cada especialista ficou entre 8,5% e 17,8% (uniforme = 12,5%), e as escolhas descartadas pela capacidade ficaram abaixo de 0,11% depois dos primeiros 300 passos.
 - **Limitação da escala:** os FFNs são só ~18% dos parâmetros do modelo denso (embeddings e cabeça de saída somam 8,2M de 11,4M), então o MoE mexe numa parte pequena do modelo.
 
-**Vazão e memória** (rodadas curtas de 200 passos, `--max-steps 200 --checkpoint-every 0 --eval-freq 100`, duas rodadas em sequência com a ordem invertida, lr constante 4e-4; o lr não muda a vazão):
+**Vazão e memória** (tabela principal):
 
-| FFN | Tokens/s, rodada 1 | Tokens/s, rodada 2 | vs. denso (mesma rodada) | Pico de memória | Val loss (passo 100) |
-|---|---|---|---|---|---|
-| denso | 15.641 | 13.973 | — | 2,74 GB | 7,011 |
-| `moe-ativos` | 13.694 | 12.316 | −12% e −12% | 3,21 GB | 6,940 |
-| `moe-totais` | 6.698† | 13.804 | −1% (rodada 2) | 2,72 GB | 7,094 |
+- **`moe_ativos` é 14% mais lento que o denso**, com o mesmo número de parâmetros ativos. A diferença é o custo do despacho: roteador, posição de cada escolha na fila do especialista (`cumsum` sobre um one-hot), `index_add` para montar a entrada de cada especialista, a folga de 25% da capacidade (cada especialista processa até 1,25× a carga média) e a coleta das saídas. A memória sobe 0,47 GB: os pesos e os estados do AdamW de 6,3M parâmetros a mais, mais os buffers do despacho.
+- **`moe_totais` é 7% mais rápido que o denso.** Ele faz 1/4 das contas do FFN, mas o FFN é uma parte pequena do passo: a cabeça de saída (256 × 16.000) e a atenção dominam. A economia nas contas só um pouco supera o custo do despacho.
+- A vazão no Mac varia ~10% entre execuções, então diferenças de poucos % não são conclusivas.
 
-A vazão absoluta varia ~10% entre rodadas no Mac (o mesmo denso deu 15.641 e 13.973), então a comparação vale dentro de cada rodada. † Na rodada 1, `moe-totais` foi a última e caiu de 8.955 para ~4.400 tok/s na segunda metade. Na rodada 2, rodando primeiro, deu 13.804, e no treino completo manteve 16.205 estáveis. O valor da rodada 1 foi descartado como interferência. As losses são idênticas entre as rodadas, então o treino é determinístico e só o tempo variou.
-
-- **`moe-ativos` é ~12% mais lento que o denso**, com o mesmo número de parâmetros ativos, nas duas rodadas. A diferença é o custo do despacho: roteador, posição de cada escolha na fila do especialista (`cumsum` sobre um one-hot), `index_add` para montar a entrada de cada especialista, a folga de 25% da capacidade (cada especialista processa até 1,25× a carga média) e a coleta das saídas. A memória sobe 0,47 GB: os pesos e os estados do AdamW de 6,3M parâmetros a mais, mais os buffers do despacho.
-- **`moe-totais` tem praticamente a vazão do denso** (−1% na rodada 2; +7% no treino completo). Ele faz 1/4 das contas do FFN, mas o FFN é uma parte pequena do passo: a cabeça de saída (256 × 16.000) e a atenção dominam. A economia nas contas quase empata com o custo do despacho.
-
-**Especialização** (`atividade1-analisar-moe` na validação inteira, 1,57M tokens; JSON completo em `artifacts/moe_{ativos,totais}-lr1e-3/analise_moe.json`):
+**Especialização** (`atividade1-analisar-moe` na validação inteira, 1,57M tokens; JSON completo em `artifacts/moe_{ativos,totais}/analise_moe.json`):
 
 - **Por tipo de token, a especialização cresce com a profundidade.** Na camada 0 ela quase só aparece na pontuação (41% num especialista). Na última camada de `moe_ativos`:
   - um especialista recebe 46% dos números e 35% das citações; seus tokens típicos são `al`, `et`, dígitos e iniciais, ou seja, as citações "(SILVA et al., 2019)";
@@ -295,37 +279,48 @@ A vazão absoluta varia ~10% entre rodadas no Mac (o mesmo denso deu 15.641 e 13
 
   `moe_totais` mostra o mesmo padrão: na última camada, um especialista fica com 45% dos números, outro com 35% das citações (`al`, `et`) e outro com 44% da pontuação.
 - **Por área (`sigla_centro`), quase não há especialização:** a distribuição de cada centro se afasta no máximo 5 pontos percentuais da uniforme, em qualquer camada. Os especialistas se dividem por função sintática e tipo de token, não por assunto. É o mesmo padrão relatado nos estudos de roteamento de MoE, como ST-MoE (Zoph et al., 2022) e Mixtral (Jiang et al., 2024).
-- **O padrão é o mesmo dos treinos-piloto** (lr constante): a curva de lr mudou o quanto o modelo aprendeu, não como os especialistas se dividiram.
 
 ### Otimizações: antes e depois (Apple M4, MPS)
 
-**Época inteira** (treinos-piloto, feitos antes do Apêndice D: lr constante 4e-4, sem clipping). `vanilla-sem-opt` é o treino do livro sem otimizações (`--vanilla`); o piloto `vanilla-opt` é o mesmo treino com as quatro otimizações. A pasta `artifacts/vanilla-opt` foi depois sobrescrita pelo treino com a curva do livro.
+**Época inteira** (mesma curva de lr, semente e orçamento dos treinos finais). `vanilla-sem-opt` é o treino do livro sem as otimizações (`--vanilla`); `vanilla-opt` é o treino 1, com as quatro:
 
-| Treino | Val loss | BPB (val inteira) | Tokens/s | Pico de memória | Tempo |
-|---|---|---|---|---|---|
-| `vanilla-sem-opt` | 4,965 (passo 1512) | 1,387 | 9.340 | 4,07 GB | 51 min |
-| `vanilla-opt` (piloto) | 4,911 (passo 1670) | 1,387 | 15.088 | 2,74 GB | 32 min |
+```bash
+caffeinate -i atividade1-treinar --vanilla --nome vanilla-sem-opt --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5
+```
 
-No mesmo ponto do treino as duas execuções empatam: no passo 1503, `vanilla-opt` tinha val loss 4,973, contra 4,965 de `vanilla-sem-opt` no passo 1512 (`vanilla-sem-opt` avaliava a cada 168 passos). Em uma T4 (Colab), o mesmo treino terminou com val loss 4,900 no passo 1670; a diferença vem da ordem das contas e do dropout em cada GPU, não do código. As otimizações deram **+62% de tokens/s, −33% de memória de pico e −38% de tempo** (51 → 32 min) com o mesmo BPB (1,3866 vs. 1,3871): mudaram a velocidade, não o que o modelo aprendeu. A explicação de cada otimização está em [`docs/OPTIMIZATIONS_EXPLAINED.md`](docs/OPTIMIZATIONS_EXPLAINED.md).
+| Treino | Val loss | BPB (val inteira) | Tokens/s | Pico de memória | Tempo de passos | Tempo de parede |
+|---|---|---|---|---|---|---|
+| `vanilla-sem-opt` | 4,730 | 1,3412 | 9.758 | 4,07 GB | 47 min | 49 min |
+| `vanilla-opt` | 4,722 | 1,3392 | 14.676 | 2,74 GB | 31 min | 33 min |
+| diferença | −0,008 | −0,15% | **+50%** | **−33%** | **−33%** | **−33%** |
 
-**Rodadas curtas** de 200 passos (`--max-steps 200 --checkpoint-every 0 --eval-freq 100`), mesma semente, cada uma em uma pasta própria. Tokens/s é a vazão média sem o 1º passo (onde ficam o início dos workers e a compilação).
+As otimizações mudaram a velocidade e a memória, não o que o modelo aprendeu: as curvas de val loss são praticamente iguais em todas as avaliações (diferença de no máximo 0,013), e o BPB final difere em 0,15%. A diferença pequena que sobra vem do fp16 e da ordem das contas em cada kernel, não do código do modelo. A explicação de cada otimização está em [`docs/OPTIMIZATIONS_EXPLAINED.md`](docs/OPTIMIZATIONS_EXPLAINED.md).
 
-| Configuração | Tokens/s | vs. vanilla | Pico de memória | Val loss (passo 100) |
-|---|---|---|---|---|
-| `--vanilla` | 9.351 | — | 4,07 GB | 7,011 |
-| `--vanilla --atencao flash` | 9.124 | −2% | 4,07 GB | 7,011 |
-| `… --precisao fp16` | 9.436 | +1% | 4,16 GB | 7,011 |
-| `… --adamw-fused` | 9.769 | +4% | 4,16 GB | 7,011 |
-| todas (padrão) | **15.435** | **+65%** | **2,74 GB** | 7,011 |
-| `--vanilla --compile` (só compile) | 13.416 | +43% | 2,93 GB | 7,011 |
+**Rodadas curtas**, uma otimização de cada vez: 200 passos (3,3M tokens), mesma semente e mesma curva de lr dos treinos finais (`--max-steps 200 --checkpoint-every 0 --eval-freq 100 --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5`). As 6 rodam em sequência com um comando:
+
+```bash
+caffeinate -i sh scripts/rodadas_curtas.sh   # cria artifacts/curta-1-vanilla ... curta-6-so-compile
+```
+
+Tokens/s é a vazão média sem o 1º passo (onde ficam o início dos workers e a compilação); o tempo é só dos 200 passos de treino.
+
+| Rodada | Configuração | Tokens/s | vs. vanilla | Pico de memória | Tempo (200 passos) | Val loss (passo 100) |
+|---|---|---|---|---|---|---|
+| `curta-1-vanilla` | `--vanilla` (tudo desligado) | 9.846 | — | 4,07 GB | 335 s | 6,776 |
+| `curta-2-flash` | `--vanilla --atencao flash` | 9.512 | −3% | 4,07 GB | 346 s | 6,776 |
+| `curta-3-flash-fp16` | `… --precisao fp16` | 9.748 | −1% | 4,16 GB | 338 s | 6,776 |
+| `curta-4-flash-fp16-fused` | `… --adamw-fused` | 10.024 | +2% | 4,16 GB | 328 s | 6,776 |
+| `curta-5-todas` | todas (padrão) | **15.689** | **+59%** | **2,74 GB** | **213 s** | 6,781 |
+| `curta-6-so-compile` | `--vanilla --compile` (só compile) | 14.158 | +44% | 2,93 GB | 240 s | 6,780 |
 
 Leitura (uma rodada por configuração, então diferenças de poucos % são ruído):
 
-- **`torch.compile` é quase todo o ganho no Mac**, em vazão e em memória: ele junta operações em kernels maiores (LayerNorm, GELU, softmax, cross-entropy) e deixa de guardar os tensores intermediários entre elas.
+- **`torch.compile` é quase todo o ganho no Mac**, em vazão e em memória (sozinho dá +44% de vazão e −1,14 GB de memória; as outras três juntas, sem ele, +2%): ele junta operações em kernels maiores (LayerNorm, GELU, softmax, cross-entropy) e deixa de guardar os tensores intermediários entre elas.
 - **SDPA sozinho não muda nada aqui**: no MPS não há o kernel FlashAttention da CUDA, e com contexto 256 a matriz T × T é pequena perto do resto. A conta é a mesma da atenção do livro (as losses batem; ver `tests/test_otimizacoes.py`).
 - **fp16 quase não ajuda no MPS** (não há Tensor Cores como na T4), e o pico de memória até sobe um pouco: a maior coisa na memória são os logits (64 × 256 × 16.000 ≈ 1 GB em fp32), e a cross-entropy volta a calcular em fp32 dentro do autocast.
 - **AdamW fused**: ganho pequeno; com 11M de parâmetros em poucas dezenas de tensores, o otimizador é uma parte pequena do passo.
-- As losses são iguais em todas as configurações: as otimizações mudam a velocidade, não o que o modelo aprende.
+- **As losses são iguais:** 6,776 no passo 100 nas quatro rodadas sem compile, e 6,780–6,781 com ele (o compile funde as operações e muda a ordem das contas em ponto flutuante). As otimizações mudam a velocidade, não o que o modelo aprende.
+- **Os números batem com a época inteira** (`vanilla-sem-opt` 9.758 tok/s e `vanilla-opt` 14.676, +50%), dentro da variação de ~10% entre execuções no Mac.
 
 Numa T4 os números serão outros (fp16 com Tensor Cores e o kernel memory-efficient do SDPA costumam pesar bem mais); vale repetir a tabela lá com os mesmos comandos.
 
@@ -358,11 +353,10 @@ O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache
 
 - [x] **Loop de treino** do cap. 5 com as melhorias do Apêndice D: warmup linear, cosine decay e gradient clipping (`--agenda`, `--max-norma-grad`). O weight decay fica em todos os parâmetros, como no livro.
 - [x] Orçamento de **1 época** (`len(train_loader)` passos), avaliando a loss de validação a cada ~10% do treino.
-- [x] Refazer os treinos 1, 2 e 3 com o loop do Apêndice D (curva do livro e curva ajustada; ver Resultados).
 - [x] **Checkpoint** a cada N passos e retomada (`--checkpoint-every`, `--retomar`).
 - [x] Registrar loss, tokens/s e memória de pico (`historico.json` de cada treino).
-- [x] Uma pasta por treino (`artifacts/model-NN`) e inferência (`atividade1-inferir`).
+- [x] Uma pasta por treino (`artifacts/<nome>`) e inferência (`atividade1-inferir`).
 - [ ] Graduação: decodificação (temperatura, top-k, top-p) e a modificação do menu.
 - [x] Pós, treino 1: precisão mista fp16 + GradScaler, FlashAttention (SDPA), AdamW fused e `torch.compile`, com tokens/s e memória antes e depois.
-- [x] Pós, treinos 2 e 3: os dois MoE implementados e testados (`--feed-forward moe-ativos` / `moe-totais`) e a análise dos especialistas (`atividade1-analisar-moe`). Treinos completos em `moe_ativos-lr1e-3` e `moe_totais-lr1e-3` (ver Resultados).
-- [x] Pós, treino 4: RoPE (`--posicao rope`), treino completo em `rope-lr1e-3` e o teste de extrapolação (`atividade1-avaliar-contexto`, janelas de 256, 512 e 1024; ver Resultados).
+- [x] Pós, treinos 2 e 3: os dois MoE implementados e testados (`--feed-forward moe-ativos` / `moe-totais`) e a análise dos especialistas (`atividade1-analisar-moe`). Treinos completos em `moe_ativos` e `moe_totais` (ver Resultados).
+- [x] Pós, treino 4: RoPE (`--posicao rope`), treino completo em `rope` e o teste de extrapolação (`atividade1-avaliar-contexto`, janelas de 256, 512 e 1024; ver Resultados).

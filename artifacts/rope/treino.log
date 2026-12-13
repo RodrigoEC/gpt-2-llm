@@ -1,13 +1,27 @@
 Dispositivo: mps | Apple Silicon (MPS)
 Treino: 1,675 lotes por época | Validação: 97 lotes
-Retomada: usando atencao=flash, precisao=fp16, feed_forward=denso e posicao=rope, como no treino original
-Pasta do treino: artifacts/rope-lr1e-3
+Pasta do treino: artifacts/rope
 Parâmetros: 11,348,480 no total, 11,348,480 ativos por token
 Otimizações: atencao=flash, precisao=fp16, adamw_fused=True, compile=True
 Posição: RoPE (gira Q e K)
 Learning rate (Apêndice D): warmup de 83 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 1675
 Gradient clipping: norma 1.0
-Retomando de artifacts/rope-lr1e-3/checkpoint.pt: passo 199 (época 1, lote 200 da época)
+W1212 17:24:30.213000 18534 site-packages/torch/_inductor/utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+Ep 1 (Step 000000): Train loss 9.825, Val loss 9.830, Val BPB 2.9106, lr 3.00e-05
+Ep 1 (Step 000167): Train loss 5.810, Val loss 5.950, Val BPB 1.7618, lr 9.93e-04, 11,141 tok/s
+Checkpoint salvo (Step 000199, 200 passos feitos)
+Ep 1 (Step 000334): Train loss 5.188, Val loss 5.290, Val BPB 1.5662, lr 9.42e-04, 11,971 tok/s
+--- interrompido no passo 334 e retomado do checkpoint do passo 199 ---
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Retomada: usando atencao=flash, precisao=fp16, feed_forward=denso e posicao=rope, como no treino original
+Pasta do treino: artifacts/rope
+Parâmetros: 11,348,480 no total, 11,348,480 ativos por token
+Otimizações: atencao=flash, precisao=fp16, adamw_fused=True, compile=True
+Posição: RoPE (gira Q e K)
+Learning rate (Apêndice D): warmup de 83 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 1675
+Gradient clipping: norma 1.0
+Retomando de artifacts/rope/checkpoint.pt: passo 199 (época 1, lote 200 da época)
 Ep 1 (Step 000334): Train loss 5.188, Val loss 5.290, Val BPB 1.5662, lr 9.42e-04, 14,709 tok/s
 Checkpoint salvo (Step 000399, 400 passos feitos)
 Ep 1 (Step 000501): Train loss 4.810, Val loss 4.885, Val BPB 1.4465, lr 8.46e-04, 15,563 tok/s
@@ -30,4 +44,4 @@ Treino concluído em 15380 s (1956 s só de passos de treino, somando retomadas)
 Vazão média: 14,121 tokens/s
 BPB na validação inteira: 1.2279
 Pico de memória: 2.74 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
-Modelo salvo em artifacts/rope-lr1e-3/modelo.pt; histórico em artifacts/rope-lr1e-3/historico.json
+Modelo salvo em artifacts/rope/modelo.pt; histórico em artifacts/rope/historico.json

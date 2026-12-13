@@ -1,0 +1,18 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Pasta do treino: artifacts/curta-6-so-compile
+Parâmetros: 11,414,016 no total, 11,414,016 ativos por token
+Otimizações: atencao=ingenua, precisao=fp32, adamw_fused=False, compile=True
+Posição: embedding aprendido
+Learning rate (Apêndice D): warmup de 10 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 200
+Gradient clipping: norma 1.0
+W1213 20:23:51.713000 87743 site-packages/torch/_inductor/utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+Ep 1 (Step 000000): Train loss 9.845, Val loss 9.848, Val BPB 2.9158, lr 3.00e-05
+Ep 1 (Step 000100): Train loss 6.678, Val loss 6.780, Val BPB 2.0076, lr 5.60e-04, 14,045 tok/s
+Este trabalho tem como objetivo, a partir de um processo de um sistema de um sistema de um sistema de uma vez que se dá, a partir de um trabalho, a partir de um trabalho, a partir de um sistema de um sistema de um sistema de um sistema de uma
+Calculando o BPB na validação inteira...
+Treino concluído em 258 s (240 s só de passos de treino, somando retomadas)
+Vazão média: 14,158 tokens/s
+BPB na validação inteira: 1.8575
+Pico de memória: 2.93 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/curta-6-so-compile/modelo.pt; histórico em artifacts/curta-6-so-compile/historico.json

@@ -1,0 +1,17 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Pasta do treino: artifacts/curta-2-flash
+Parâmetros: 11,414,016 no total, 11,414,016 ativos por token
+Otimizações: atencao=flash, precisao=fp32, adamw_fused=False, compile=False
+Posição: embedding aprendido
+Learning rate (Apêndice D): warmup de 10 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 200
+Gradient clipping: norma 1.0
+Ep 1 (Step 000000): Train loss 9.845, Val loss 9.848, Val BPB 2.9158, lr 3.00e-05
+Ep 1 (Step 000100): Train loss 6.672, Val loss 6.776, Val BPB 2.0063, lr 5.60e-04, 9,404 tok/s
+Este trabalho tem como objetivo, a partir de um processo de um sistema de uma vez que a partir de uma vez que a partir de uma vez que se o processo de uma vez que o desenvolvimento de um sistema de uma vez que a partir de um sistema de uma vez que
+Calculando o BPB na validação inteira...
+Treino concluído em 363 s (346 s só de passos de treino, somando retomadas)
+Vazão média: 9,512 tokens/s
+BPB na validação inteira: 1.8559
+Pico de memória: 4.07 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/curta-2-flash/modelo.pt; histórico em artifacts/curta-2-flash/historico.json

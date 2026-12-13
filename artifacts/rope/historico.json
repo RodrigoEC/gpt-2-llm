@@ -1,0 +1,233 @@
+{
+ "config": {
+  "vocab_size": 16000,
+  "context_length": 256,
+  "emb_dim": 256,
+  "n_heads": 4,
+  "n_layers": 4,
+  "drop_rate": 0.1,
+  "qkv_bias": false
+ },
+ "args": {
+  "data_dir": "corpus",
+  "work_dir": "artifacts",
+  "device": "auto",
+  "epochs": 1,
+  "batch_size": 64,
+  "lr": 0.001,
+  "weight_decay": 0.1,
+  "eval_freq": 167,
+  "eval_iter": 5,
+  "num_workers": 2,
+  "max_steps": null,
+  "start_context": "Este trabalho tem como objetivo",
+  "checkpoint_every": 200,
+  "retomar": "rope",
+  "nome": null,
+  "agenda": "cosseno",
+  "fracao_warmup": 0.05,
+  "lr_inicial": 3e-05,
+  "lr_minimo": 4e-05,
+  "max_norma_grad": 1.0,
+  "atencao": "flash",
+  "precisao": "fp16",
+  "adamw_fused": true,
+  "compile": true,
+  "vanilla": false,
+  "posicao": "rope",
+  "feed_forward": "denso",
+  "especialistas": 8,
+  "top_k": 2,
+  "fator_capacidade": 1.25,
+  "coef_balanceamento": 0.01,
+  "agenda_salva": {
+   "total_passos": 1675,
+   "lr_pico": 0.001,
+   "lr_inicial": 3e-05,
+   "lr_minimo": 4e-05,
+   "fracao_warmup": 0.05
+  }
+ },
+ "dispositivo": "mps",
+ "pasta": "artifacts/rope",
+ "otimizacoes": {
+  "atencao": "flash",
+  "precisao": "fp16",
+  "adamw_fused": true,
+  "compile": true
+ },
+ "feed_forward": "denso",
+ "moe_config": null,
+ "posicao": "rope",
+ "parametros": {
+  "total": 11348480,
+  "ativos": 11348480
+ },
+ "train_losses": [
+  9.824982070922852,
+  5.809812545776367,
+  5.187800502777099,
+  4.809653091430664,
+  4.53770227432251,
+  4.4567591667175295,
+  4.316440868377685,
+  4.311372184753418,
+  4.265374183654785,
+  4.2209220886230465,
+  4.222149085998535
+ ],
+ "val_losses": [
+  9.830160331726074,
+  5.9503758430480955,
+  5.289643096923828,
+  4.885355854034424,
+  4.689396476745605,
+  4.554072093963623,
+  4.464590263366699,
+  4.413355731964112,
+  4.369786071777344,
+  4.352411937713623,
+  4.3400555610656735
+ ],
+ "val_bpbs": [
+  2.910606601887689,
+  1.7618434113014856,
+  1.5662074269375366,
+  1.4465022462992212,
+  1.3884807453275798,
+  1.3484126255177318,
+  1.3219180010054712,
+  1.30674799763699,
+  1.2938474816431331,
+  1.2887031841340946,
+  1.2850445915747384
+ ],
+ "val_bpb_final": 1.2278808958212868,
+ "lrs": [
+  3e-05,
+  0.0009934205624022414,
+  0.000942313382038803,
+  0.0008457547954659435,
+  0.0007141369042082302,
+  0.0005616250615185045,
+  0.00040463332863340743,
+  0.0002600579142130422,
+  0.00014345872274585268,
+  6.738472246363023e-05,
+  4.0023364761143015e-05
+ ],
+ "agenda_lr": {
+  "total_passos": 1675,
+  "lr_pico": 0.001,
+  "lr_inicial": 3e-05,
+  "lr_minimo": 4e-05,
+  "fracao_warmup": 0.05
+ },
+ "max_norma_grad": 1.0,
+ "tokens_seen": [
+  16384,
+  2752512,
+  5488640,
+  8224768,
+  10960896,
+  13697024,
+  16433152,
+  19169280,
+  21905408,
+  24641536,
+  27377664
+ ],
+ "tokens_por_s": [
+  0.0,
+  11140.545925666913,
+  14709.449814604588,
+  15562.834976440705,
+  15369.159115807845,
+  14789.242941956616,
+  14978.697723794068,
+  13773.42486890318,
+  14337.44216853898,
+  13820.751958809298,
+  13793.992880752987
+ ],
+ "tokens_por_s_medio": 14121.464667865923,
+ "memoria_pico_gb": 2.7419543266296387,
+ "memoria_pico_fonte": "torch.mps.current_allocated_memory (amostrado após forward e backward)",
+ "tempo_treino_s": 1956.2741439971724,
+ "duracao_s": 15438.332345247269,
+ "passos": 1675,
+ "checkpoints": [
+  {
+   "passo": 199,
+   "epoca": 0,
+   "lote_na_epoca": 200,
+   "tokens_seen": 3276800,
+   "duracao_s": 13657.690164804459,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 399,
+   "epoca": 0,
+   "lote_na_epoca": 400,
+   "tokens_seen": 6553600,
+   "duracao_s": 13885.697943210602,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 599,
+   "epoca": 0,
+   "lote_na_epoca": 600,
+   "tokens_seen": 9830400,
+   "duracao_s": 14104.473785161972,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 799,
+   "epoca": 0,
+   "lote_na_epoca": 800,
+   "tokens_seen": 13107200,
+   "duracao_s": 14327.370357990265,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 999,
+   "epoca": 0,
+   "lote_na_epoca": 1000,
+   "tokens_seen": 16384000,
+   "duracao_s": 14554.482702255249,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 1199,
+   "epoca": 0,
+   "lote_na_epoca": 1200,
+   "tokens_seen": 19660800,
+   "duracao_s": 14800.607358932495,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 1399,
+   "epoca": 0,
+   "lote_na_epoca": 1400,
+   "tokens_seen": 22937600,
+   "duracao_s": 15040.466583013535,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 1599,
+   "epoca": 0,
+   "lote_na_epoca": 1600,
+   "tokens_seen": 26214400,
+   "duracao_s": 15284.008937358856,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  },
+  {
+   "passo": 1674,
+   "epoca": 1,
+   "lote_na_epoca": 0,
+   "tokens_seen": 27443200,
+   "duracao_s": 15379.681527137756,
+   "caminho": "artifacts/rope/checkpoint.pt"
+  }
+ ]
+}

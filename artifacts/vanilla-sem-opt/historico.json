@@ -1,0 +1,226 @@
+{
+  "config": {
+    "vocab_size": 16000,
+    "context_length": 256,
+    "emb_dim": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "drop_rate": 0.1,
+    "qkv_bias": false
+  },
+  "args": {
+    "data_dir": "corpus",
+    "work_dir": "artifacts",
+    "device": "auto",
+    "epochs": 1,
+    "batch_size": 64,
+    "lr": 0.001,
+    "weight_decay": 0.1,
+    "eval_freq": 167,
+    "eval_iter": 5,
+    "num_workers": 2,
+    "max_steps": null,
+    "start_context": "Este trabalho tem como objetivo",
+    "checkpoint_every": 200,
+    "retomar": null,
+    "nome": "vanilla-sem-opt",
+    "agenda": "cosseno",
+    "fracao_warmup": 0.05,
+    "lr_inicial": 3e-05,
+    "lr_minimo": 4e-05,
+    "max_norma_grad": 1.0,
+    "atencao": "ingenua",
+    "precisao": "fp32",
+    "adamw_fused": false,
+    "compile": false,
+    "vanilla": true,
+    "posicao": "aprendida",
+    "feed_forward": "denso",
+    "especialistas": 8,
+    "top_k": 2,
+    "fator_capacidade": 1.25,
+    "coef_balanceamento": 0.01
+  },
+  "dispositivo": "mps",
+  "pasta": "artifacts/vanilla-sem-opt",
+  "otimizacoes": {
+    "atencao": "ingenua",
+    "precisao": "fp32",
+    "adamw_fused": false,
+    "compile": false
+  },
+  "feed_forward": "denso",
+  "moe_config": null,
+  "posicao": "aprendida",
+  "parametros": {
+    "total": 11414016,
+    "ativos": 11414016
+  },
+  "train_losses": [
+    9.844593620300293,
+    6.268126583099365,
+    5.683350467681885,
+    5.330845737457276,
+    5.0297924995422365,
+    4.910591697692871,
+    4.744419193267822,
+    4.7309540748596195,
+    4.660882377624512,
+    4.623838615417481,
+    4.616459846496582
+  ],
+  "val_losses": [
+    9.84759693145752,
+    6.395261573791504,
+    5.778551197052002,
+    5.415980815887451,
+    5.174219036102295,
+    4.9980792045593265,
+    4.880676555633545,
+    4.819492626190185,
+    4.7660853385925295,
+    4.74475622177124,
+    4.729647064208985
+  ],
+  "val_bpbs": [
+    2.915769394820885,
+    1.8935693752014076,
+    1.7109679492412009,
+    1.6036146905501316,
+    1.5320315821794834,
+    1.479878439276032,
+    1.4451167554874544,
+    1.427000840491386,
+    1.4111875069724038,
+    1.4048721808599582,
+    1.4003985189596806
+  ],
+  "val_bpb_final": 1.3412146394297815,
+  "lrs": [
+    3e-05,
+    0.0009934205624022414,
+    0.000942313382038803,
+    0.0008457547954659435,
+    0.0007141369042082302,
+    0.0005616250615185045,
+    0.00040463332863340743,
+    0.0002600579142130422,
+    0.00014345872274585268,
+    6.738472246363023e-05,
+    4.0023364761143015e-05
+  ],
+  "agenda_lr": {
+    "total_passos": 1675,
+    "lr_pico": 0.001,
+    "lr_inicial": 3e-05,
+    "lr_minimo": 4e-05,
+    "fracao_warmup": 0.05
+  },
+  "max_norma_grad": 1.0,
+  "tokens_seen": [
+    16384,
+    2752512,
+    5488640,
+    8224768,
+    10960896,
+    13697024,
+    16433152,
+    19169280,
+    21905408,
+    24641536,
+    27377664
+  ],
+  "tokens_por_s": [
+    0.0,
+    9924.295214492598,
+    9884.563711330191,
+    9971.195854366691,
+    9618.062935950542,
+    9672.508993817984,
+    9400.912451160271,
+    9570.069858094492,
+    9744.808654100465,
+    9964.488818949341,
+    9881.749071189206
+  ],
+  "tokens_por_s_medio": 9758.110182228857,
+  "memoria_pico_gb": 4.069275856018066,
+  "memoria_pico_fonte": "torch.mps.current_allocated_memory (amostrado ap\u00f3s forward e backward)",
+  "tempo_treino_s": 2815.4607647498487,
+  "duracao_s": 2965.1288487911224,
+  "passos": 1675,
+  "checkpoints": [
+    {
+      "passo": 199,
+      "epoca": 0,
+      "lote_na_epoca": 200,
+      "tokens_seen": 3276800,
+      "duracao_s": 350.8860070705414,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 399,
+      "epoca": 0,
+      "lote_na_epoca": 400,
+      "tokens_seen": 6553600,
+      "duracao_s": 689.5718231201172,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 599,
+      "epoca": 0,
+      "lote_na_epoca": 600,
+      "tokens_seen": 9830400,
+      "duracao_s": 1032.1961448192596,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 799,
+      "epoca": 0,
+      "lote_na_epoca": 800,
+      "tokens_seen": 13107200,
+      "duracao_s": 1382.1576178073883,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 999,
+      "epoca": 0,
+      "lote_na_epoca": 1000,
+      "tokens_seen": 16384000,
+      "duracao_s": 1736.4639310836792,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 1199,
+      "epoca": 0,
+      "lote_na_epoca": 1200,
+      "tokens_seen": 19660800,
+      "duracao_s": 2096.3655099868774,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 1399,
+      "epoca": 0,
+      "lote_na_epoca": 1400,
+      "tokens_seen": 22937600,
+      "duracao_s": 2436.911111831665,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 1599,
+      "epoca": 0,
+      "lote_na_epoca": 1600,
+      "tokens_seen": 26214400,
+      "duracao_s": 2773.7102420330048,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    },
+    {
+      "passo": 1674,
+      "epoca": 1,
+      "lote_na_epoca": 0,
+      "tokens_seen": 27443200,
+      "duracao_s": 2908.7904300689697,
+      "caminho": "artifacts/vanilla-sem-opt/checkpoint.pt"
+    }
+  ]
+}

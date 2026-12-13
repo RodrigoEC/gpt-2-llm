@@ -1,0 +1,108 @@
+{
+  "config": {
+    "vocab_size": 16000,
+    "context_length": 256,
+    "emb_dim": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "drop_rate": 0.1,
+    "qkv_bias": false
+  },
+  "args": {
+    "data_dir": "corpus",
+    "work_dir": "artifacts",
+    "device": "auto",
+    "epochs": 1,
+    "batch_size": 64,
+    "lr": 0.001,
+    "weight_decay": 0.1,
+    "eval_freq": 100,
+    "eval_iter": 5,
+    "num_workers": 2,
+    "max_steps": 200,
+    "start_context": "Este trabalho tem como objetivo",
+    "checkpoint_every": 0,
+    "retomar": null,
+    "nome": "curta-5-todas",
+    "agenda": "cosseno",
+    "fracao_warmup": 0.05,
+    "lr_inicial": 3e-05,
+    "lr_minimo": 4e-05,
+    "max_norma_grad": 1.0,
+    "atencao": "flash",
+    "precisao": "fp16",
+    "adamw_fused": true,
+    "compile": true,
+    "vanilla": false,
+    "posicao": "aprendida",
+    "feed_forward": "denso",
+    "especialistas": 8,
+    "top_k": 2,
+    "fator_capacidade": 1.25,
+    "coef_balanceamento": 0.01
+  },
+  "dispositivo": "mps",
+  "pasta": "artifacts/curta-5-todas",
+  "otimizacoes": {
+    "atencao": "flash",
+    "precisao": "fp16",
+    "adamw_fused": true,
+    "compile": true
+  },
+  "feed_forward": "denso",
+  "moe_config": null,
+  "posicao": "aprendida",
+  "parametros": {
+    "total": 11414016,
+    "ativos": 11414016
+  },
+  "train_losses": [
+    9.844604301452637,
+    6.677723407745361
+  ],
+  "val_losses": [
+    9.847604751586914,
+    6.7805078506469725
+  ],
+  "val_bpbs": [
+    2.9157717102785656,
+    2.0076367269972137
+  ],
+  "val_bpb_final": 1.8575314131567244,
+  "lrs": [
+    3e-05,
+    0.0005596380858267196
+  ],
+  "agenda_lr": {
+    "total_passos": 200,
+    "lr_pico": 0.001,
+    "lr_inicial": 3e-05,
+    "lr_minimo": 4e-05,
+    "fracao_warmup": 0.05
+  },
+  "max_norma_grad": 1.0,
+  "tokens_seen": [
+    16384,
+    1654784
+  ],
+  "tokens_por_s": [
+    0.0,
+    15686.657466062026
+  ],
+  "tokens_por_s_medio": 15688.663591687164,
+  "memoria_pico_gb": 2.7428109645843506,
+  "memoria_pico_fonte": "torch.mps.current_allocated_memory (amostrado ap\u00f3s forward e backward)",
+  "tempo_treino_s": 213.1327086260426,
+  "duracao_s": 275.0762040615082,
+  "passos": 200,
+  "checkpoints": [
+    {
+      "passo": 199,
+      "epoca": 0,
+      "lote_na_epoca": 200,
+      "tokens_seen": 3276800,
+      "duracao_s": 226.34162592887878,
+      "caminho": "artifacts/curta-5-todas/checkpoint.pt"
+    }
+  ]
+}

@@ -6,7 +6,6 @@ __pycache__/
 
 # corpus e saídas do treino (grandes)
 corpus/
-artifacts/
 *.pt
 *.npy
 LLMs-from-scratch

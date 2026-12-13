@@ -1,0 +1,34 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Pasta do treino: artifacts/vanilla-sem-opt
+Parâmetros: 11,414,016 no total, 11,414,016 ativos por token
+Otimizações: atencao=ingenua, precisao=fp32, adamw_fused=False, compile=False
+Posição: embedding aprendido
+Learning rate (Apêndice D): warmup de 83 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 1675
+Gradient clipping: norma 1.0
+Ep 1 (Step 000000): Train loss 9.845, Val loss 9.848, Val BPB 2.9158, lr 3.00e-05
+Ep 1 (Step 000167): Train loss 6.268, Val loss 6.395, Val BPB 1.8936, lr 9.93e-04, 9,924 tok/s
+Checkpoint salvo (Step 000199, 200 passos feitos)
+Ep 1 (Step 000334): Train loss 5.683, Val loss 5.779, Val BPB 1.7110, lr 9.42e-04, 9,885 tok/s
+Checkpoint salvo (Step 000399, 400 passos feitos)
+Ep 1 (Step 000501): Train loss 5.331, Val loss 5.416, Val BPB 1.6036, lr 8.46e-04, 9,971 tok/s
+Checkpoint salvo (Step 000599, 600 passos feitos)
+Ep 1 (Step 000668): Train loss 5.030, Val loss 5.174, Val BPB 1.5320, lr 7.14e-04, 9,618 tok/s
+Checkpoint salvo (Step 000799, 800 passos feitos)
+Ep 1 (Step 000835): Train loss 4.911, Val loss 4.998, Val BPB 1.4799, lr 5.62e-04, 9,673 tok/s
+Checkpoint salvo (Step 000999, 1000 passos feitos)
+Ep 1 (Step 001002): Train loss 4.744, Val loss 4.881, Val BPB 1.4451, lr 4.05e-04, 9,401 tok/s
+Ep 1 (Step 001169): Train loss 4.731, Val loss 4.819, Val BPB 1.4270, lr 2.60e-04, 9,570 tok/s
+Checkpoint salvo (Step 001199, 1200 passos feitos)
+Ep 1 (Step 001336): Train loss 4.661, Val loss 4.766, Val BPB 1.4112, lr 1.43e-04, 9,745 tok/s
+Checkpoint salvo (Step 001399, 1400 passos feitos)
+Ep 1 (Step 001503): Train loss 4.624, Val loss 4.745, Val BPB 1.4049, lr 6.74e-05, 9,964 tok/s
+Checkpoint salvo (Step 001599, 1600 passos feitos)
+Ep 1 (Step 001670): Train loss 4.616, Val loss 4.730, Val BPB 1.4004, lr 4.00e-05, 9,882 tok/s
+Este trabalho tem como objetivo geral analisar a importância da pesquisa, a partir da pesquisa, a pesquisa bibliográfica, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a
+Calculando o BPB na validação inteira...
+Treino concluído em 2910 s (2815 s só de passos de treino, somando retomadas)
+Vazão média: 9,758 tokens/s
+BPB na validação inteira: 1.3412
+Pico de memória: 4.07 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/vanilla-sem-opt/modelo.pt; histórico em artifacts/vanilla-sem-opt/historico.json

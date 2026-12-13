@@ -1,4 +1,4 @@
-Modelo: artifacts/vanilla-opt-lr1e-3/modelo.pt (posição: aprendida, contexto de treino 256) | Dispositivo: mps | Apple Silicon (MPS)
+Modelo: artifacts/vanilla-opt/modelo.pt (posição: aprendida, contexto de treino 256) | Dispositivo: mps | Apple Silicon (MPS)
   janela 512: não suporta (O embedding posicional aprendido só tem 256 posições; a janela tem 512 tokens (use posicao='rope'))
   janela 1024: não suporta (O embedding posicional aprendido só tem 256 posições; a janela tem 1024 tokens (use posicao='rope'))
 
@@ -7,4 +7,4 @@ Janela |    Tokens |   Loss |    BPB | Perplex. | Loss por faixa de posição
    512 |         - | não suporta (embedding aprendido)
   1024 |         - | não suporta (embedding aprendido)
 
-Resultado salvo em artifacts/vanilla-opt-lr1e-3/avaliacao_contexto.json
+Resultado salvo em artifacts/vanilla-opt/avaliacao_contexto.json

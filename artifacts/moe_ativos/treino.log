@@ -1,0 +1,34 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Pasta do treino: artifacts/moe_ativos
+Parâmetros: 17,733,120 no total, 11,423,232 ativos por token
+MoE (moe-ativos): 8 especialistas, top-2, dimensão oculta 512, capacidade 1.25, α = 0.01
+Otimizações: atencao=flash, precisao=fp16, adamw_fused=True, compile=True
+Learning rate (Apêndice D): warmup de 83 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 1675
+Gradient clipping: norma 1.0
+Ep 1 (Step 000000): Train loss 9.835, Val loss 9.834, Val BPB 2.9116, lr 3.00e-05 | MoE: aux 1.005, maior carga 16%, descartados 0.2%
+Ep 1 (Step 000167): Train loss 6.216, Val loss 6.349, Val BPB 1.8800, lr 9.93e-04, 12,799 tok/s | MoE: aux 1.019, maior carga 15%, descartados 2.5%
+Checkpoint salvo (Step 000199, 200 passos feitos)
+Ep 1 (Step 000334): Train loss 5.633, Val loss 5.727, Val BPB 1.6957, lr 9.42e-04, 12,785 tok/s | MoE: aux 1.000, maior carga 14%, descartados 0.1%
+Checkpoint salvo (Step 000399, 400 passos feitos)
+Ep 1 (Step 000501): Train loss 5.263, Val loss 5.346, Val BPB 1.5830, lr 8.46e-04, 12,821 tok/s | MoE: aux 1.001, maior carga 15%, descartados 0.1%
+Checkpoint salvo (Step 000599, 600 passos feitos)
+Ep 1 (Step 000668): Train loss 4.950, Val loss 5.093, Val BPB 1.5080, lr 7.14e-04, 12,268 tok/s | MoE: aux 1.003, maior carga 16%, descartados 0.1%
+Checkpoint salvo (Step 000799, 800 passos feitos)
+Ep 1 (Step 000835): Train loss 4.828, Val loss 4.919, Val BPB 1.4565, lr 5.62e-04, 12,513 tok/s | MoE: aux 1.004, maior carga 16%, descartados 0.1%
+Checkpoint salvo (Step 000999, 1000 passos feitos)
+Ep 1 (Step 001002): Train loss 4.656, Val loss 4.800, Val BPB 1.4211, lr 4.05e-04, 12,150 tok/s | MoE: aux 1.004, maior carga 16%, descartados 0.1%
+Ep 1 (Step 001169): Train loss 4.635, Val loss 4.725, Val BPB 1.3990, lr 2.60e-04, 11,952 tok/s | MoE: aux 1.005, maior carga 16%, descartados 0.1%
+Checkpoint salvo (Step 001199, 1200 passos feitos)
+Ep 1 (Step 001336): Train loss 4.565, Val loss 4.672, Val BPB 1.3832, lr 1.43e-04, 13,073 tok/s | MoE: aux 1.006, maior carga 16%, descartados 0.1%
+Checkpoint salvo (Step 001399, 1400 passos feitos)
+Ep 1 (Step 001503): Train loss 4.524, Val loss 4.648, Val BPB 1.3763, lr 6.74e-05, 12,905 tok/s | MoE: aux 1.006, maior carga 16%, descartados 0.1%
+Checkpoint salvo (Step 001599, 1600 passos feitos)
+Ep 1 (Step 001670): Train loss 4.513, Val loss 4.633, Val BPB 1.3717, lr 4.00e-05, 12,636 tok/s | MoE: aux 1.006, maior carga 16%, descartados 0.1%
+Este trabalho tem como objetivo geral analisar a importância da pesquisa, a pesquisa, a pesquisa bibliográfica e a pesquisa, a pesquisa, a pesquisa, a pesquisa, a pesquisa, a pesquisa, a pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a pesquisa
+Calculando o BPB na validação inteira...
+Treino concluído em 2287 s (2185 s só de passos de treino, somando retomadas)
+Vazão média: 12,579 tokens/s
+BPB na validação inteira: 1.3138
+Pico de memória: 3.21 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/moe_ativos/modelo.pt; histórico em artifacts/moe_ativos/historico.json
