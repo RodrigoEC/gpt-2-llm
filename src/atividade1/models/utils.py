@@ -38,6 +38,13 @@ def detectar_atencao(state_dict):
     return "ingenua"
 
 
+def detectar_posicao(state_dict):
+    """Embedding posicional aprendido (tem `pos_emb.weight`) ou RoPE (não tem: cos/sin não são pesos)."""
+    if any(k.endswith("pos_emb.weight") for k in state_dict):
+        return "aprendida"
+    return "rope"
+
+
 def contar_parametros(model):
     """Total de parâmetros e o total se a cabeça de saída compartilhasse os pesos do embedding."""
     total = sum(p.numel() for p in model.parameters())

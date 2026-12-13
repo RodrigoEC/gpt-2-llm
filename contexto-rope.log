@@ -1,0 +1,8 @@
+Modelo: artifacts/rope-lr1e-3/modelo.pt (posição: rope, contexto de treino 256) | Dispositivo: mps | Apple Silicon (MPS)
+
+Janela |    Tokens |   Loss |    BPB | Perplex. | Loss por faixa de posição
+   256 | 1,575,936 |  4.258 | 1.2279 |     70.7 | 0-255: 4.258
+   512 | 1,575,936 |  4.412 | 1.2722 |     82.4 | 0-255: 4.259  256-511: 4.564
+  1024 | 1,575,936 |  4.658 | 1.3433 |    105.4 | 0-255: 4.254  256-511: 4.565  512-767: 4.854  768-1023: 4.960
+
+Resultado salvo em artifacts/rope-lr1e-3/avaliacao_contexto.json

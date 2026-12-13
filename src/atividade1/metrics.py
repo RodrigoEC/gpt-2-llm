@@ -37,3 +37,38 @@ def bits_por_byte(model, loader, bytes_por_token, device, max_lotes=None):
         soma_bytes += bytes_por_token[yb].sum().item()
     model.train()
     return soma_loss / (math.log(2) * soma_bytes)
+
+
+@torch.no_grad()
+def perda_por_posicao(model, loader, bytes_por_token, device, max_lotes=None):
+    """Loss média por posição dentro da janela, além da loss, do BPB e da perplexidade gerais.
+
+    Serve para o teste de extrapolação do RoPE: com janelas maiores que as do treino, as posições
+    além do contexto de treino são as que dependem de distâncias que o modelo nunca viu.
+    `perda_por_posicao[p]` é a loss média dos tokens na posição p (prevendo o token p + 1).
+    """
+    model.eval()
+    soma_pos, n_pos = None, None
+    soma_bytes = 0
+    for k, (xb, yb) in enumerate(loader):
+        if max_lotes is not None and k >= max_lotes:
+            break
+        logits = model(xb.to(device)).float()
+        perdas = torch.nn.functional.cross_entropy(
+            logits.flatten(0, 1), yb.to(device).flatten(), reduction="none").view(yb.shape)
+        if soma_pos is None:
+            soma_pos = torch.zeros(yb.shape[1], dtype=torch.float64)
+            n_pos = torch.zeros(yb.shape[1], dtype=torch.int64)
+        soma_pos += perdas.sum(0).cpu().double()  # MPS não tem float64: converte na CPU; todas as janelas têm o mesmo tamanho
+        n_pos += yb.shape[0]
+        soma_bytes += bytes_por_token[yb].sum().item()
+    model.train()
+    soma, n = soma_pos.sum().item(), n_pos.sum().item()
+    loss = soma / n
+    return {
+        "loss": loss,
+        "bpb": soma / (math.log(2) * soma_bytes),
+        "perplexidade": math.exp(loss),
+        "n_tokens": n,
+        "perda_por_posicao": (soma_pos / n_pos).tolist(),
+    }

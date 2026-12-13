@@ -23,6 +23,7 @@ atividade1-conferir = "atividade1.cli.conferir:main"
 atividade1-treinar = "atividade1.cli.treinar:main"
 atividade1-inferir = "atividade1.cli.inferir:main"
 atividade1-analisar-moe = "atividade1.cli.analisar_moe:main"
+atividade1-avaliar-contexto = "atividade1.cli.avaliar_contexto:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -8,12 +8,16 @@ Mesma matemática da `MultiHeadAttention` do livro, com duas diferenças:
   O PyTorch escolhe o kernel (FlashAttention, memory-efficient ou o matemático), que processa
   Q × Kᵀ em blocos e nunca monta a matriz T × T inteira na memória. Por isso não há `mask`.
 
+Com `rope=(cos, sin)` no forward (modelo com `posicao="rope"`), Q e K são girados antes da atenção.
+
 Baseado em `ch05/10_llm-training-speed/01_opt_single_gpu.py` de
 https://github.com/rasbt/LLMs-from-scratch (Copyright (c) Sebastian Raschka, Apache License 2.0).
 """
 
 import torch.nn as nn
 import torch.nn.functional as F
+
+from ..rope import apply_rope
 
 
 class FlashMultiHeadAttention(nn.Module):
@@ -30,12 +34,14 @@ class FlashMultiHeadAttention(nn.Module):
         self.out_proj = nn.Linear(d_out, d_out)
         self.dropout = dropout  # probabilidade, aplicada dentro do kernel só no treino
 
-    def forward(self, x):
+    def forward(self, x, rope=None):
         b, num_tokens, _ = x.shape
 
         # (b, T, 3 * d_out) -> (b, T, 3, heads, head_dim) -> (3, b, heads, T, head_dim)
         qkv = self.qkv(x).view(b, num_tokens, 3, self.num_heads, self.head_dim)
         queries, keys, values = qkv.permute(2, 0, 3, 1, 4)
+        if rope is not None:  # posição relativa: gira Q e K (V fica como está)
+            queries, keys = apply_rope(queries, *rope), apply_rope(keys, *rope)
 
         context_vec = F.scaled_dot_product_attention(
             queries, keys, values,

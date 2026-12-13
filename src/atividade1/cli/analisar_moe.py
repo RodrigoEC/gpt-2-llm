@@ -22,7 +22,7 @@ import torch
 
 from .. import config
 from ..corpus import localizar_corpus
-from ..models import BasicModel, detectar_atencao, detectar_feed_forward
+from ..models import BasicModel, detectar_atencao, detectar_feed_forward, detectar_posicao
 from ..runs import resolver
 from ..tokenizer import TokenizadorUFCG
 from . import parser_base
@@ -126,7 +126,8 @@ def main():
     if moe is None:
         raise SystemExit(f"{caminho} não é um modelo MoE (FFN denso).")
     device = config.escolher_dispositivo(args.device)
-    model = BasicModel(cfg, atencao=detectar_atencao(pesos), feed_forward=feed_forward, moe=moe)
+    model = BasicModel(cfg, atencao=detectar_atencao(pesos), feed_forward=feed_forward, moe=moe,
+                       posicao=detectar_posicao(pesos))
     model.load_state_dict(pesos)
     model.to(device).eval()
     num_experts, top_k = moe["num_experts"], moe["top_k"]

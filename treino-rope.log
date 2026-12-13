@@ -1,0 +1,33 @@
+Dispositivo: mps | Apple Silicon (MPS)
+Treino: 1,675 lotes por época | Validação: 97 lotes
+Retomada: usando atencao=flash, precisao=fp16, feed_forward=denso e posicao=rope, como no treino original
+Pasta do treino: artifacts/rope-lr1e-3
+Parâmetros: 11,348,480 no total, 11,348,480 ativos por token
+Otimizações: atencao=flash, precisao=fp16, adamw_fused=True, compile=True
+Posição: RoPE (gira Q e K)
+Learning rate (Apêndice D): warmup de 83 passos (3e-05 → 1e-03), cosine decay até 4e-05 no passo 1675
+Gradient clipping: norma 1.0
+Retomando de artifacts/rope-lr1e-3/checkpoint.pt: passo 199 (época 1, lote 200 da época)
+Ep 1 (Step 000334): Train loss 5.188, Val loss 5.290, Val BPB 1.5662, lr 9.42e-04, 14,709 tok/s
+Checkpoint salvo (Step 000399, 400 passos feitos)
+Ep 1 (Step 000501): Train loss 4.810, Val loss 4.885, Val BPB 1.4465, lr 8.46e-04, 15,563 tok/s
+Checkpoint salvo (Step 000599, 600 passos feitos)
+Ep 1 (Step 000668): Train loss 4.538, Val loss 4.689, Val BPB 1.3885, lr 7.14e-04, 15,369 tok/s
+Checkpoint salvo (Step 000799, 800 passos feitos)
+Ep 1 (Step 000835): Train loss 4.457, Val loss 4.554, Val BPB 1.3484, lr 5.62e-04, 14,789 tok/s
+Checkpoint salvo (Step 000999, 1000 passos feitos)
+Ep 1 (Step 001002): Train loss 4.316, Val loss 4.465, Val BPB 1.3219, lr 4.05e-04, 14,979 tok/s
+Ep 1 (Step 001169): Train loss 4.311, Val loss 4.413, Val BPB 1.3067, lr 2.60e-04, 13,773 tok/s
+Checkpoint salvo (Step 001199, 1200 passos feitos)
+Ep 1 (Step 001336): Train loss 4.265, Val loss 4.370, Val BPB 1.2938, lr 1.43e-04, 14,337 tok/s
+Checkpoint salvo (Step 001399, 1400 passos feitos)
+Ep 1 (Step 001503): Train loss 4.221, Val loss 4.352, Val BPB 1.2887, lr 6.74e-05, 13,821 tok/s
+Checkpoint salvo (Step 001599, 1600 passos feitos)
+Ep 1 (Step 001670): Train loss 4.222, Val loss 4.340, Val BPB 1.2850, lr 4.00e-05, 13,794 tok/s
+Este trabalho tem como objetivo geral analisar a importância da pesquisa e a análise dos dados coletados.  1.1.1 Objetivo Geral  Analisar a importância da pesquisa e a análise dos dados coletados, a fim de analisar a importância da pesquisa e a análise dos dados coletados
+Calculando o BPB na validação inteira...
+Treino concluído em 15380 s (1956 s só de passos de treino, somando retomadas)
+Vazão média: 14,121 tokens/s
+BPB na validação inteira: 1.2279
+Pico de memória: 2.74 GB (torch.mps.current_allocated_memory (amostrado após forward e backward))
+Modelo salvo em artifacts/rope-lr1e-3/modelo.pt; histórico em artifacts/rope-lr1e-3/historico.json

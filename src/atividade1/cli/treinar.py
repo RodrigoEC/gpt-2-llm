@@ -12,6 +12,9 @@ ligada ou desligada sozinha.
 `--feed-forward` troca o FFN denso por um MoE (treinos 2 e 3 da pós):
 `moe-ativos` tem os mesmos parâmetros ativos por token que o denso e `moe-totais` os mesmos
 parâmetros totais.
+
+`--posicao rope` troca o embedding posicional aprendido pelo RoPE (treino 4 da pós); a extrapolação
+para janelas maiores é medida depois com `atividade1-avaliar-contexto`.
 """
 
 import argparse
@@ -24,7 +27,8 @@ from ..agenda import AgendaLR
 from ..corpus import conferir_corpus, localizar_corpus
 from ..data import criar_dataloader, lotes_da_epoca, pre_tokenizar
 from ..models import (ATENCOES, FEED_FORWARDS, BasicModel, contar_parametros,
-                      contar_parametros_ativos, detectar_atencao, detectar_feed_forward)
+                      POSICOES, contar_parametros_ativos, detectar_atencao, detectar_feed_forward,
+                      detectar_posicao)
 from ..runs import nova_execucao, resolver
 from ..tokenizer import TokenizadorUFCG
 from ..training import ModelTrainer
@@ -63,10 +67,13 @@ def herdar_otimizacoes(args, caminho_checkpoint):
     atencao = salvos.get("atencao", detectar_atencao(ck["model"]))
     precisao = salvos.get("precisao", "fp32")
     feed_forward = salvos.get("feed_forward", "denso")
-    if (atencao, precisao, feed_forward) != (args.atencao, args.precisao, args.feed_forward):
-        print(f"Retomada: usando atencao={atencao}, precisao={precisao} e "
-              f"feed_forward={feed_forward}, como no treino original")
+    posicao = salvos.get("posicao", detectar_posicao(ck["model"]))
+    if (atencao, precisao, feed_forward, posicao) != (args.atencao, args.precisao,
+                                                      args.feed_forward, args.posicao):
+        print(f"Retomada: usando atencao={atencao}, precisao={precisao}, "
+              f"feed_forward={feed_forward} e posicao={posicao}, como no treino original")
     args.atencao, args.precisao, args.feed_forward = atencao, precisao, feed_forward
+    args.posicao = posicao
     if salvos.get("moe"):
         args.especialistas = salvos["moe"]["num_experts"]
         args.top_k = salvos["moe"]["top_k"]
@@ -77,6 +84,11 @@ def herdar_otimizacoes(args, caminho_checkpoint):
     # Apêndice D, sem esse registro, usavam lr constante e nenhum clipping)
     args.agenda_salva = salvos.get("agenda_lr")
     args.agenda = "cosseno" if args.agenda_salva else "constante"
+    if args.agenda_salva:  # para o historico.json registrar a curva usada, não os padrões
+        args.lr = args.agenda_salva["lr_pico"]
+        args.lr_inicial = args.agenda_salva["lr_inicial"]
+        args.lr_minimo = args.agenda_salva["lr_minimo"]
+        args.fracao_warmup = args.agenda_salva["fracao_warmup"]
     args.max_norma_grad = salvos.get("max_norma_grad") or 0
 
 
@@ -147,6 +159,11 @@ def main():
                       help="parte de todas desligadas (atenção ingênua, fp32, AdamW comum, sem "
                            "compile); as flags acima ainda ligam uma de cada vez, ex.: "
                            "--vanilla --atencao flash")
+    arq = parser.add_argument_group("posição dos tokens (treino 4)")
+    arq.add_argument("--posicao", choices=POSICOES, default="aprendida",
+                     help="aprendida: embedding posicional do livro, somado na entrada; "
+                          "rope: gira Q e K em cada camada (posição relativa, roda com janelas "
+                          "maiores que a do treino)")
     moe = parser.add_argument_group("mixture of experts (treinos 2 e 3)")
     moe.add_argument("--feed-forward", choices=list(FEED_FORWARDS), default="denso",
                      help="denso: o FFN do livro; moe-ativos: MoE com os mesmos parâmetros ativos "
@@ -203,7 +220,8 @@ def main():
 
     torch.manual_seed(config.SEED)
     moe_args = argumentos_moe(args)
-    model = BasicModel(cfg, atencao=args.atencao, feed_forward=args.feed_forward, moe=moe_args)
+    model = BasicModel(cfg, atencao=args.atencao, feed_forward=args.feed_forward, moe=moe_args,
+                       posicao=args.posicao)
     model.to(device)
     parametros = {"total": contar_parametros(model)[0], "ativos": contar_parametros_ativos(model)}
     print(f"Parâmetros: {parametros['total']:,} no total, {parametros['ativos']:,} ativos por token")
@@ -215,6 +233,7 @@ def main():
     otimizacoes = {"atencao": args.atencao, "precisao": args.precisao,
                    "adamw_fused": args.adamw_fused, "compile": args.compile}
     print("Otimizações:", ", ".join(f"{k}={v}" for k, v in otimizacoes.items()))
+    print(f"Posição: {'RoPE (gira Q e K)' if args.posicao == 'rope' else 'embedding aprendido'}")
     agenda_lr = criar_agenda(args, len(train_loader))
     max_norma_grad = args.max_norma_grad or None
     if agenda_lr is not None:
@@ -240,10 +259,11 @@ def main():
         historico_extra={"config": cfg, "args": vars(args), "dispositivo": str(device),
                          "pasta": pasta, "otimizacoes": otimizacoes,
                          "feed_forward": args.feed_forward, "moe_config": moe_args,
-                         "parametros": parametros},
+                         "posicao": args.posicao, "parametros": parametros},
         metadados={"config": cfg, "batch_size": args.batch_size,
                    "atencao": args.atencao, "precisao": args.precisao,
                    "feed_forward": args.feed_forward, "moe": moe_args,
+                   "posicao": args.posicao,
                    "coef_balanceamento": args.coef_balanceamento,
                    "agenda_lr": agenda_lr.como_dict() if agenda_lr else None,
                    "max_norma_grad": max_norma_grad},

@@ -375,7 +375,7 @@ class ModelTrainer:
     def generate_sample(self, max_new_tokens=50):
         """Gera uma continuação de `start_context` (greedy) e imprime. Só para conferência."""
         self.model.eval()
-        context_size = self.model.pos_emb.weight.shape[0]
+        context_size = self.model.context_length
         encoded = text_to_token_ids(self.start_context, self.tokenizer).to(self.device)
         with torch.no_grad():
             token_ids = generate_text_simple(model=self.model, idx=encoded,

@@ -3,10 +3,16 @@
 Copiado de `llms_from_scratch.ch03`:
 Copyright (c) Sebastian Raschka, Apache License 2.0
 (https://github.com/rasbt/LLMs-from-scratch, ver LLMs-from-scratch/LICENSE.txt).
+
+Duas adições para o RoPE: `rope=(cos, sin)` no forward gira Q e K antes do produto, e a máscara
+causal é refeita no tamanho certo quando a janela passa do `context_length` (avaliação em 512
+e 1024 de um modelo treinado com 256).
 """
 
 import torch
 import torch.nn as nn
+
+from ..rope import apply_rope
 
 
 class MultiHeadAttention(nn.Module):
@@ -25,7 +31,7 @@ class MultiHeadAttention(nn.Module):
         self.dropout = nn.Dropout(dropout)
         self.register_buffer("mask", torch.triu(torch.ones(context_length, context_length), diagonal=1))
 
-    def forward(self, x):
+    def forward(self, x, rope=None):
         b, num_tokens, d_in = x.shape
 
         keys = self.W_key(x)  # Shape: (b, num_tokens, d_out)
@@ -42,12 +48,18 @@ class MultiHeadAttention(nn.Module):
         keys = keys.transpose(1, 2)
         queries = queries.transpose(1, 2)
         values = values.transpose(1, 2)
+        if rope is not None:  # posição relativa: gira Q e K (V fica como está)
+            queries, keys = apply_rope(queries, *rope), apply_rope(keys, *rope)
 
         # Compute scaled dot-product attention (aka self-attention) with a causal mask
         attn_scores = queries @ keys.transpose(2, 3)  # Dot product for each head
 
         # Original mask truncated to the number of tokens and converted to boolean
-        mask_bool = self.mask.bool()[:num_tokens, :num_tokens]
+        if num_tokens <= self.mask.shape[0]:
+            mask_bool = self.mask.bool()[:num_tokens, :num_tokens]
+        else:  # janela maior que a do treino (só acontece com RoPE)
+            mask_bool = torch.ones(num_tokens, num_tokens, dtype=torch.bool,
+                                   device=x.device).triu(diagonal=1)
 
         # Use the mask to fill attention scores
         attn_scores.masked_fill_(mask_bool, -torch.inf)
