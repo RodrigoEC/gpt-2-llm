@@ -1,0 +1,10 @@
+{
+ "loss": 4.55606983389519,
+ "bpb": 1.3138445447865938,
+ "perplexidade": 95.20855811236486,
+ "n_tokens": 1575936,
+ "arquivo": "corpus/val.txt",
+ "n_documentos": 1152,
+ "modelo": "artifacts/moe_ativos/modelo.pt",
+ "sha256": "1ffef12532b924c54d3587202122d175ce8d3b19c7bbd36f749893255acbbc8d"
+}

@@ -23,6 +23,9 @@ MOE = {
 }
 COEF_BALANCEAMENTO = 0.01      # α da loss auxiliar (Switch Transformer)
 
+# Prompts fixos da disciplina para as amostras geradas
+PROMPTS_FIXOS = ["Nos últimos anos,", "Este trabalho tem como objetivo", "No contexto brasileiro,"]
+
 BATCH_SIZE = 64  # ajuste conforme a memória da GPU
 LEARNING_RATE = 4e-4
 WEIGHT_DECAY = 0.1

@@ -49,6 +49,14 @@ Por padrão o treino avalia a cada 167 passos (`--eval-freq 167`), ~10% da époc
 caffeinate -i atividade1-treinar
 ```
 
+### Tamanho do modelo
+
+`--emb-dim`, `--camadas` e `--cabecas` mudam o tamanho do modelo (padrão: a configuração base da atividade, 256 / 4 / 4, ~11M parâmetros). O tamanho fica registrado no checkpoint e no `historico.json`; a retomada, o `evaluate.py`, as amostras e as outras análises leem dali. Treinos de outro tamanho ou com mais épocas **não são comparáveis** com os da seção [Resultados](#resultados), que seguem o orçamento da atividade. Exemplo, por curiosidade (MoE mesmos ativos + RoPE, 512 dimensões, 2 épocas: ~54M parâmetros totais e ~29M ativos):
+
+```bash
+caffeinate -i atividade1-treinar --nome moe_ativos-rope-512 --feed-forward moe-ativos --posicao rope --emb-dim 512 --epochs 2 --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5
+```
+
 ### Learning rate e gradient clipping (Apêndice D)
 
 O loop de treino segue o `train_model` do Apêndice D do livro (`src/atividade1/agenda.py` e `ModelTrainer.train_step`):
@@ -201,6 +209,53 @@ atividade1-treinar --retomar caminho/checkpoint.pt # ou um arquivo direto
 
 A retomada continua gravando na pasta do próprio treino (não cria uma nova). Use os mesmos argumentos do treino original (`--batch-size` é conferido). Como cada época tem uma semente própria (`123 + época`), a retomada recria a ordem dos lotes e pula os que já foram usados; o resultado é o mesmo de um treino sem interrupção (conferido em `tests/test_retomada.py`).
 
+## Entrega: checkpoints finais, `evaluate.py` e amostras
+
+### Checkpoints finais (SHA-256)
+
+Os pesos finais de cada treino ficam em `artifacts/<treino>/modelo.pt` (fora do git, pelo tamanho). Hashes registrados antes da liberação do teste:
+
+| Treino | Arquivo | SHA-256 |
+|---|---|---|
+| vanilla sem otimizações | `artifacts/vanilla-sem-opt/modelo.pt` | `4a01d7b400c41e44f87f1f991add56cd597638343c03cb226f89d01c9c7f0457` |
+| 1. vanilla (treino otimizado) | `artifacts/vanilla-opt/modelo.pt` | `8d77a9a69dcc2152841325707f1ec44525d20cb65c11df8a11854a9ef02c8f9e` |
+| 2. MoE, mesmos ativos | `artifacts/moe_ativos/modelo.pt` | `1ffef12532b924c54d3587202122d175ce8d3b19c7bbd36f749893255acbbc8d` |
+| 3. MoE, mesmos totais | `artifacts/moe_totais/modelo.pt` | `9b6c965097507bd3509a04a4dfd21971b78d950ea1006d5deb9ed8ba95622604` |
+| 4. RoPE (melhor modelo) | `artifacts/rope/modelo.pt` | `36299d97f3aa1801fe2b2757362fcda6c58f7f8d710b517295ede1cc74b98ace` |
+
+Para conferir:
+
+```bash
+shasum -a 256 artifacts/*/modelo.pt
+```
+
+### `evaluate.py`: BPB de um arquivo de texto
+
+```bash
+python evaluate.py corpus/val.txt --modelo vanilla-sem-opt vanilla-opt moe_ativos moe_totais rope
+python evaluate.py teste.txt --modelo vanilla-opt rope     # quando o teste for liberado
+```
+
+Recebe um `.txt` no formato do corpus (documentos separados por uma linha com `<|endoftext|>`) ou um `.parquet` com a coluna `texto`, e devolve loss, BPB e perplexidade de cada modelo, com o SHA-256 do `modelo.pt` usado. O texto passa pelo mesmo caminho da validação no treino: cada documento é tokenizado com o `<|endoftext|>` no fim e os ids são cortados em janelas de 256 tokens sem sobreposição. O resultado vai para `artifacts/<treino>/avaliacao_<arquivo>.json`. Também existe como `atividade1-avaliar` e roda sem instalar o pacote.
+
+Conferência na validação: o `evaluate.py` reproduz o BPB calculado no fim de cada treino nos 5 modelos (1,3412, 1,3392, 1,3138, 1,3658 e 1,2279).
+
+| Treino | BPB (val) | Loss | Perplexidade |
+|---|---|---|---|
+| `vanilla-sem-opt` | 1,3412 | 4,651 | 104,7 |
+| `vanilla-opt` | 1,3392 | 4,644 | 104,0 |
+| `moe_ativos` | 1,3138 | 4,556 | 95,2 |
+| `moe_totais` | 1,3658 | 4,736 | 114,0 |
+| `rope` | **1,2279** | **4,258** | **70,7** |
+
+### Amostras dos 3 prompts fixos
+
+```bash
+atividade1-amostras --modelo vanilla-sem-opt vanilla-opt moe_ativos moe_totais rope --saida docs/AMOSTRAS.md
+```
+
+Gera "Nos últimos anos,", "Este trabalho tem como objetivo" e "No contexto brasileiro," com cada modelo (decodificação greedy, 50 tokens novos), grava `artifacts/<treino>/amostras.json` e junta tudo em [`docs/AMOSTRAS.md`](docs/AMOSTRAS.md). Com greedy, todos os modelos entram em repetição ("a partir da pesquisa, a partir da pesquisa, ..."), o comportamento esperado de um modelo de 11M parâmetros treinado por 1 época. O RoPE é o que mais demora a repetir: produz frases completas e a estrutura típica de uma introdução ("1.1.1 Objetivo Geral", "No Capítulo 3, são apresentados os resultados obtidos") antes de entrar em laço.
+
 ## Resultados
 
 Todos os treinos: Apple M4 (MPS), modelo base de 256 dimensões, 4 camadas e 4 cabeças, 1 época (1.675 passos, 27,4M tokens), batch 64, contexto 256, com as quatro otimizações e o loop do Apêndice D com a **curva ajustada**: `--lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5` (warmup de 83 passos, de 3e-5 a 1e-3, cosine decay até 4e-5 e clipping 1,0). A seção [Learning rate e gradient clipping](#learning-rate-e-gradient-clipping-apêndice-d) explica por que não usamos a curva padrão do livro. O BPB é calculado depois do treino, na validação inteira (97 lotes, 1,58M tokens). A val loss é a da última avaliação durante o treino (5 lotes, passo 1670).
@@ -212,14 +267,14 @@ caffeinate -i atividade1-treinar --nome moe_totais  --lr 1e-3 --fracao-warmup 0.
 caffeinate -i atividade1-treinar --nome rope        --lr 1e-3 --fracao-warmup 0.05 --lr-minimo 4e-5 --posicao rope
 ```
 
-| Treino | Parâmetros (totais / ativos) | Val loss | BPB (val inteira) | vs. vanilla | Tokens/s | Pico de memória | Tempo de passos |
-|---|---|---|---|---|---|---|---|
-| 1. `vanilla-opt` (denso) | 11.414.016 | 4,722 | 1,3392 | — | 14.676 | 2,74 GB | 31 min |
-| 2. `moe_ativos` (MoE, mesmos ativos) | 17.733.120 / 11.423.232 | 4,633 | 1,3138 | −1,9% | 12.579 (−14%) | 3,21 GB | 36 min |
-| 3. `moe_totais` (MoE, mesmos totais) | 11.429.376 / 9.847.296 | 4,814 | 1,3658 | +2,0% | 15.689 (+7%) | 2,72 GB | 29 min |
-| 4. `rope` (RoPE) | 11.348.480 | **4,340** | **1,2279** | **−8,3%** | 14.121 (−4%) | 2,74 GB | 33 min |
+| Treino | Parâmetros (totais / ativos) | Val loss | BPB (val inteira) | vs. vanilla | Perplexidade (val inteira) | Tokens/s | Pico de memória | Tempo de passos | Tempo de parede |
+|---|---|---|---|---|---|---|---|---|---|
+| 1. `vanilla-opt` (denso) | 11.414.016 | 4,722 | 1,3392 | — | 104,0 | 14.676 | 2,74 GB | 31 min | 33 min |
+| 2. `moe_ativos` (MoE, mesmos ativos) | 17.733.120 / 11.423.232 | 4,633 | 1,3138 | −1,9% | 95,2 | 12.579 (−14%) | 3,21 GB | 36 min | 40 min |
+| 3. `moe_totais` (MoE, mesmos totais) | 11.429.376 / 9.847.296 | 4,814 | 1,3658 | +2,0% | 114,0 | 15.689 (+7%) | 2,72 GB | 29 min | 32 min |
+| 4. `rope` (RoPE) | 11.348.480 | **4,340** | **1,2279** | **−8,3%** | **70,7** | 14.121 (−4%) | 2,74 GB | 33 min | 35 min* |
 
-"Tempo de passos" soma só os passos de treino, sem as avaliações e a gravação dos checkpoints. O treino de RoPE foi interrompido no passo 200 e retomado do checkpoint, então o tempo total dele não é comparável.
+"Tempo de passos" soma só os passos de treino; "tempo de parede" inclui as avaliações, a gravação dos checkpoints e o BPB final (campo `duracao_s` do `historico.json`). \* **Reconstruído dos logs.** O treino de RoPE foi interrompido no passo 334 e retomado do checkpoint do passo 199. O `duracao_s` do `historico.json` (15.438 s) não serve: o relógio da 1ª execução já marcava 13.658 s no checkpoint do passo 199 (campo `checkpoints`), porque o Mac ficou parado durante ela, e a retomada continuou a contagem desse valor. O tempo de parede sem a pausa soma: (1) a 2ª execução inteira, medida pelo próprio relógio: 15.438 − 13.658 = **1.781 s** (passos 199 a 1675, avaliações, checkpoints e o BPB final); e (2) os passos 0 a 199 da 1ª execução: o `tempo_treino_s` (1.956 s, que soma cada passo uma vez só) menos os passos da 2ª execução, que saem da vazão de cada intervalo no `treino.log` (135 passos a 14.709 tok/s, 167 a 15.563, ..., 1.664 s no total): 1.956 − 1.664 = **293 s**. Total: 1.781 + 293 = 2.073 s ≈ **35 min**, sem os passos 199 a 334 refeitos. Confere com os outros treinos, que gastam ~2 min além do tempo de passos (RoPE: 33 min de passos). Pode ter ~1 min a mais do que um treino sem pausa, porque a 2ª execução compilou o modelo de novo.
 
 Val loss ao longo do treino (a cada 167 passos):
 
@@ -343,8 +398,11 @@ Numa T4 os números serão outros (fp16 com Tensor Cores e o kernel memory-effic
 | `src/atividade1/checkpoint.py` | `salvar_checkpoint`, `carregar_checkpoint` | 8 |
 | `src/atividade1/metrics.py` | bits por byte e loss por posição na janela (`perda_por_posicao`) | 9 |
 | `src/atividade1/runs.py` | uma pasta por treino, com nome (`--nome`) ou numerada (`model-01`, ...) | |
-| `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar`, `inferir`, `analisar-moe`, `avaliar-contexto` | |
-| `tests/` | testes do dataset, dataloader, modelo, checkpoint, otimizações, Apêndice D, MoE e RoPE (`pytest`) | |
+| `src/atividade1/cli/` | comandos `pretokenizar`, `conferir`, `treinar`, `inferir`, `analisar-moe`, `avaliar-contexto`, `avaliar` (o `evaluate.py`) e `amostras` | |
+| `evaluate.py` | BPB de um arquivo de texto (entregável), atalho para `atividade1.cli.avaliar` | |
+| `scripts/rodadas_curtas.sh` | as 6 rodadas curtas de 200 passos das otimizações | |
+| `docs/AMOSTRAS.md` | amostras dos 3 prompts fixos para cada modelo | |
+| `tests/` | testes do dataset, dataloader, modelo, checkpoint, otimizações, Apêndice D, MoE, RoPE, `evaluate.py` e amostras (`pytest`) | |
 | `docs/OPTIMIZATIONS_EXPLAINED.md` | explicação das otimizações (QKV unificado, FlashAttention, precisão mista, AdamW fused, `torch.compile`) | |
 
 O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache 2.0, Sebastian Raschka) para dentro do projeto, para que as modificações da atividade possam ser feitas direto no código.
@@ -360,3 +418,7 @@ O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache
 - [x] Pós, treino 1: precisão mista fp16 + GradScaler, FlashAttention (SDPA), AdamW fused e `torch.compile`, com tokens/s e memória antes e depois.
 - [x] Pós, treinos 2 e 3: os dois MoE implementados e testados (`--feed-forward moe-ativos` / `moe-totais`) e a análise dos especialistas (`atividade1-analisar-moe`). Treinos completos em `moe_ativos` e `moe_totais` (ver Resultados).
 - [x] Pós, treino 4: RoPE (`--posicao rope`), treino completo em `rope` e o teste de extrapolação (`atividade1-avaliar-contexto`, janelas de 256, 512 e 1024; ver Resultados).
+- [x] Amostras para os 3 prompts fixos (`atividade1-amostras`, `docs/AMOSTRAS.md`).
+- [x] `evaluate.py` (texto → BPB) e SHA-256 dos checkpoints finais (seção Entrega).
+- [x] Logs versionados: `historico.json`, `treino.log` e as análises de cada treino em `artifacts/<treino>/`.
+- [ ] BPB no teste, quando for liberado: `python evaluate.py teste.txt --modelo vanilla-sem-opt vanilla-opt moe_ativos moe_totais rope`.

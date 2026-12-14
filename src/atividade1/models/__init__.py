@@ -16,11 +16,12 @@ from .feed_forward import (FEED_FORWARDS, GELU, FeedForward, MoEFeedForward, MoE
                            MoEMesmosTotais)
 from .normalization import LayerNorm
 from .utils import (contar_parametros, contar_parametros_ativos, detectar_atencao,
-                    detectar_feed_forward, detectar_posicao, generate_text_simple)
+                    detectar_config, detectar_feed_forward, detectar_posicao,
+                    generate_text_simple)
 
 __all__ = [
     "BasicModel", "TransformerBlock", "POSICOES", "ATENCOES", "MultiHeadAttention", "FlashMultiHeadAttention",
     "FEED_FORWARDS", "FeedForward", "GELU", "MoEFeedForward", "MoEMesmosAtivos", "MoEMesmosTotais",
-    "LayerNorm", "contar_parametros", "contar_parametros_ativos", "detectar_atencao",
+    "LayerNorm", "contar_parametros", "contar_parametros_ativos", "detectar_atencao", "detectar_config",
     "detectar_feed_forward", "detectar_posicao", "generate_text_simple",
 ]

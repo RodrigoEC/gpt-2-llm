@@ -45,6 +45,14 @@ def detectar_posicao(state_dict):
     return "rope"
 
 
+def detectar_config(state_dict, base):
+    """Config de um `modelo.pt` sem registro: vocabulário, `emb_dim` e camadas saem das formas
+    dos pesos. O número de cabeças não muda nenhuma forma, então vem de `base`."""
+    vocab, emb_dim = state_dict["tok_emb.weight"].shape
+    camadas = 1 + max(int(k.split(".")[1]) for k in state_dict if k.startswith("trf_blocks."))
+    return {**base, "vocab_size": vocab, "emb_dim": emb_dim, "n_layers": camadas}
+
+
 def contar_parametros(model):
     """Total de parâmetros e o total se a cabeça de saída compartilhasse os pesos do embedding."""
     total = sum(p.numel() for p in model.parameters())

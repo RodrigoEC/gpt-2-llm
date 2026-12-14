@@ -1,0 +1,10 @@
+{
+ "modelo": "artifacts/moe_ativos/modelo.pt",
+ "decodificacao": "greedy",
+ "max_new_tokens": 50,
+ "amostras": {
+  "Nos últimos anos,": "Nos últimos anos, o que se refere à sua vida, mas também, a partir de uma vez que a mulher é uma das mulheres que se encontravam a mulher, mas também a mulher, mas também, a mulher, a mulher, a mulher, a mulher,",
+  "Este trabalho tem como objetivo": "Este trabalho tem como objetivo geral analisar a importância da pesquisa, a pesquisa, a pesquisa bibliográfica e a pesquisa, a pesquisa, a pesquisa, a pesquisa, a pesquisa, a pesquisa, a pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a pesquisa",
+  "No contexto brasileiro,": "No contexto brasileiro, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa,"
+ }
+}

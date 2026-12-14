@@ -20,15 +20,29 @@ def pre_tokenizar(nome, tokenizer, data_dir, work_dir, tamanho_lote=1000):
     if os.path.exists(destino):
         return np.load(destino)
     os.makedirs(work_dir, exist_ok=True)
-    with open(os.path.join(data_dir, f"{nome}.txt"), encoding="utf-8") as f:
-        docs = [d for d in f.read().split(SEP) if d.strip()]
+    docs = ler_documentos(os.path.join(data_dir, f"{nome}.txt"))
+    tokens = tokenizar_documentos(docs, tokenizer, tamanho_lote)
+    np.save(destino, tokens)
+    return tokens
+
+
+def ler_documentos(caminho):
+    """Documentos de um arquivo do corpus: `.txt` separado por <|endoftext|> ou `.parquet`
+    (coluna `texto`). Um `.txt` sem separador vira um documento só."""
+    if caminho.endswith(".parquet"):
+        import pandas as pd
+        return [d for d in pd.read_parquet(caminho, columns=["texto"])["texto"] if d.strip()]
+    with open(caminho, encoding="utf-8") as f:
+        return [d for d in f.read().split(SEP) if d.strip()]
+
+
+def tokenizar_documentos(docs, tokenizer, tamanho_lote=1000):
+    """Cada documento codificado separadamente (em lote), com o <|endoftext|> no fim."""
     pedacos = []
     for i in range(0, len(docs), tamanho_lote):
         for ids in tokenizer.encode_batch(docs[i:i + tamanho_lote]):
             pedacos.append(np.asarray(ids + [tokenizer.eot_id], dtype=np.uint16))
-    tokens = np.concatenate(pedacos)
-    np.save(destino, tokens)
-    return tokens
+    return np.concatenate(pedacos)
 
 
 class GPTDatasetV1(Dataset):

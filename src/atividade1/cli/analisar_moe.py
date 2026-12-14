@@ -26,7 +26,7 @@ from ..models import BasicModel, detectar_atencao, detectar_feed_forward, detect
 from ..runs import resolver
 from ..tokenizer import TokenizadorUFCG
 from . import parser_base
-from .inferir import carregar_pesos
+from .inferir import carregar_pesos, config_do_modelo
 
 CATEGORIAS = ["funcional", "número", "citação", "pontuação", "outros"]
 
@@ -120,8 +120,8 @@ def main():
     except FileNotFoundError as erro:
         raise SystemExit(f"Modelo não encontrado: {erro}")
 
-    cfg = config.GPT_CONFIG
     pesos = carregar_pesos(caminho)
+    cfg = config_do_modelo(caminho, pesos)
     feed_forward, moe = detectar_feed_forward(pesos, cfg)
     if moe is None:
         raise SystemExit(f"{caminho} não é um modelo MoE (FFN denso).")

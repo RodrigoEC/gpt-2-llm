@@ -21,11 +21,10 @@ from .. import config
 from ..corpus import localizar_corpus
 from ..data import criar_dataloader, pre_tokenizar
 from ..metrics import calcular_bytes_por_token, perda_por_posicao
-from ..models import BasicModel, detectar_atencao, detectar_feed_forward, detectar_posicao
 from ..runs import resolver
 from ..tokenizer import TokenizadorUFCG
 from . import parser_base
-from .inferir import carregar_pesos
+from .inferir import carregar_modelo
 
 
 def faixas_de_posicao(perdas, contexto_treino):
@@ -77,15 +76,9 @@ def main():
     val_ids = pre_tokenizar("val", tokenizer, data_dir, args.work_dir)
     bytes_por_token = calcular_bytes_por_token(tokenizer)
 
-    cfg = config.GPT_CONFIG
-    pesos = carregar_pesos(caminho)
-    feed_forward, moe = detectar_feed_forward(pesos, cfg)
-    posicao = detectar_posicao(pesos)
-    model = BasicModel(cfg, atencao=detectar_atencao(pesos), feed_forward=feed_forward, moe=moe,
-                       posicao=posicao)
-    model.load_state_dict(pesos)
-    model.to(device).eval()
-    print(f"Modelo: {caminho} (posição: {posicao}, contexto de treino {cfg['context_length']}) | "
+    model = carregar_modelo(caminho, device)
+    posicao = model.posicao
+    print(f"Modelo: {caminho} (posição: {posicao}, contexto de treino {model.context_length}) | "
           f"Dispositivo: {config.descrever_dispositivo(device)}")
 
     with torch.no_grad():
@@ -105,7 +98,7 @@ def main():
     destino = os.path.join(pasta, "avaliacao_contexto.json")
     with open(destino, "w", encoding="utf-8") as f:
         json.dump({"modelo": caminho, "posicao": posicao,
-                   "contexto_treino": cfg["context_length"], "max_lotes": args.max_lotes,
+                   "contexto_treino": model.context_length, "max_lotes": args.max_lotes,
                    "resultados": {str(k): v for k, v in resultados.items()}},
                   f, ensure_ascii=False, indent=1)
     print(f"\nResultado salvo em {destino}")

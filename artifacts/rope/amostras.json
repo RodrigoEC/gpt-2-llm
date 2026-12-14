@@ -1,0 +1,10 @@
+{
+ "modelo": "artifacts/rope/modelo.pt",
+ "decodificacao": "greedy",
+ "max_new_tokens": 50,
+ "amostras": {
+  "Nos últimos anos,": "Nos últimos anos, o que se refere à sua utilização, a partir de uma análise comparativa entre os aspectos da qualidade de vida e a qualidade de vida dos indivíduos.\n\nA pesquisa foi realizada em três capítulos. No primeiro capítulo, intitulado “A pesquisa de campo de",
+  "Este trabalho tem como objetivo": "Este trabalho tem como objetivo geral analisar a importância da pesquisa e a análise dos dados coletados.\n\n1.1.1 Objetivo Geral\n\nAnalisar a importância da pesquisa e a análise dos dados coletados, a fim de analisar a importância da pesquisa e a análise dos dados coletados",
+  "No contexto brasileiro,": "No contexto brasileiro, a partir da análise de dados, a análise de dados e a análise dos dados coletados.\n\nNo Capítulo 3, são apresentados os resultados obtidos, os resultados obtidos, os resultados obtidos, os resultados obtidos, os resultados obtidos, os resultados obtidos,"
+ }
+}

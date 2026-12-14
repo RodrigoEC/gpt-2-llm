@@ -1,0 +1,10 @@
+{
+ "modelo": "artifacts/vanilla-opt/modelo.pt",
+ "decodificacao": "greedy",
+ "max_new_tokens": 50,
+ "amostras": {
+  "Nos últimos anos,": "Nos últimos anos, a partir de um dos principais fatores que podem ser utilizados para a realização de um sistema de controle de um sistema de controle de energia elétrica.\n\n1.2.2 Objetivos\n\n1.1.1.1.1 Objetivo Geral\n",
+  "Este trabalho tem como objetivo": "Este trabalho tem como objetivo geral analisar a pesquisa bibliográfica, a pesquisa bibliográfica, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a pesquisa bibliográfica, a pesquisa bibliográfica, a pesquisa bibliográfica,",
+  "No contexto brasileiro,": "No contexto brasileiro, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a partir da pesquisa, a pesquisa, a pesquisa bibliográfica, a partir da pesquisa, a pesquisa"
+ }
+}

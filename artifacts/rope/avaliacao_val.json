@@ -1,0 +1,10 @@
+{
+ "loss": 4.257970343242854,
+ "bpb": 1.2278808954405105,
+ "perplexidade": 70.66640924535474,
+ "n_tokens": 1575936,
+ "arquivo": "corpus/val.txt",
+ "n_documentos": 1152,
+ "modelo": "artifacts/rope/modelo.pt",
+ "sha256": "36299d97f3aa1801fe2b2757362fcda6c58f7f8d710b517295ede1cc74b98ace"
+}

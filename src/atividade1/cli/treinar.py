@@ -15,6 +15,9 @@ parâmetros totais.
 
 `--posicao rope` troca o embedding posicional aprendido pelo RoPE (treino 4 da pós); a extrapolação
 para janelas maiores é medida depois com `atividade1-avaliar-contexto`.
+
+`--emb-dim`, `--camadas` e `--cabecas` mudam o tamanho do modelo (padrão: a configuração base,
+256 / 4 / 4). Treinos com outro tamanho não são comparáveis com os da atividade.
 """
 
 import argparse
@@ -55,6 +58,16 @@ def argumentos_moe(args):
             "fator_capacidade": args.fator_capacidade}
 
 
+def config_do_treino(args):
+    """GPT_CONFIG com o tamanho escolhido (`--emb-dim`, `--camadas`, `--cabecas`)."""
+    if args.emb_dim % args.cabecas:
+        raise SystemExit(f"--emb-dim {args.emb_dim} não é múltiplo de --cabecas {args.cabecas}")
+    if args.posicao == "rope" and (args.emb_dim // args.cabecas) % 2:
+        raise SystemExit("Com RoPE, a dimensão de cada cabeça (emb_dim / cabeças) tem de ser par")
+    return {**config.GPT_CONFIG, "emb_dim": args.emb_dim, "n_layers": args.camadas,
+            "n_heads": args.cabecas}
+
+
 def herdar_otimizacoes(args, caminho_checkpoint):
     """Na retomada, a arquitetura e a precisão têm que ser as do treino original.
 
@@ -74,6 +87,13 @@ def herdar_otimizacoes(args, caminho_checkpoint):
               f"feed_forward={feed_forward} e posicao={posicao}, como no treino original")
     args.atencao, args.precisao, args.feed_forward = atencao, precisao, feed_forward
     args.posicao = posicao
+    # O tamanho também é o do treino original (checkpoints antigos não registravam: o padrão)
+    cfg_salvo = {**config.GPT_CONFIG, **salvos.get("config", {})}
+    tamanho = (cfg_salvo["emb_dim"], cfg_salvo["n_layers"], cfg_salvo["n_heads"])
+    if tamanho != (args.emb_dim, args.camadas, args.cabecas):
+        print(f"Retomada: usando emb_dim {tamanho[0]}, {tamanho[1]} camadas e {tamanho[2]} "
+              "cabeças, como no treino original")
+    args.emb_dim, args.camadas, args.cabecas = tamanho
     if salvos.get("moe"):
         args.especialistas = salvos["moe"]["num_experts"]
         args.top_k = salvos["moe"]["top_k"]
@@ -131,6 +151,15 @@ def main():
     parser.add_argument("--nome", default=None,
                         help="nome da pasta do treino novo em {work-dir}/ (ex.: moe_ativos); "
                              "sem ele, a próxima model-NN")
+
+    tam = parser.add_argument_group("tamanho do modelo (padrão: a configuração base da atividade)")
+    tam.add_argument("--emb-dim", type=int, default=config.GPT_CONFIG["emb_dim"],
+                     help=f"dimensão do embedding (padrão {config.GPT_CONFIG['emb_dim']})")
+    tam.add_argument("--camadas", type=int, default=config.GPT_CONFIG["n_layers"],
+                     help=f"blocos transformer (padrão {config.GPT_CONFIG['n_layers']})")
+    tam.add_argument("--cabecas", type=int, default=config.GPT_CONFIG["n_heads"],
+                     help=f"cabeças de atenção; --emb-dim tem de ser múltiplo "
+                          f"(padrão {config.GPT_CONFIG['n_heads']})")
 
     apd = parser.add_argument_group("loop de treino do Apêndice D (padrão: ligado)")
     apd.add_argument("--agenda", choices=["cosseno", "constante"], default="cosseno",
@@ -191,8 +220,7 @@ def main():
     train_ids = pre_tokenizar("train", tokenizer, data_dir, args.work_dir)
     val_ids = pre_tokenizar("val", tokenizer, data_dir, args.work_dir)
 
-    cfg = config.GPT_CONFIG
-    ctx = cfg["context_length"]
+    ctx = config.GPT_CONFIG["context_length"]
     pin = device.type == "cuda"
     train_loader = criar_dataloader(train_ids, args.batch_size, ctx, ctx, shuffle=True,
                                     drop_last=True, num_workers=args.num_workers, pin_memory=pin)
@@ -216,6 +244,9 @@ def main():
             raise SystemExit(f"Não dá para criar o treino: {erro}")
         caminho_checkpoint = os.path.join(pasta, "checkpoint.pt")
     print(f"Pasta do treino: {pasta}")
+    cfg = config_do_treino(args)
+    print(f"Tamanho: emb_dim {cfg['emb_dim']}, {cfg['n_layers']} camadas, "
+          f"{cfg['n_heads']} cabeças, contexto {cfg['context_length']}")
     caminho_historico = os.path.join(pasta, "historico.json")
 
     torch.manual_seed(config.SEED)

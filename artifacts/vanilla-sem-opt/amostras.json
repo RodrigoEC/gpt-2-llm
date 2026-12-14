@@ -1,0 +1,10 @@
+{
+ "modelo": "artifacts/vanilla-sem-opt/modelo.pt",
+ "decodificacao": "greedy",
+ "max_new_tokens": 50,
+ "amostras": {
+  "Nos últimos anos,": "Nos últimos anos, a partir de um dos anos de março de Campina Grande (UFCG), a Lei de Diretrizes.6/96.6.6.6/96, a Lei de Diretrizes, de Diretrizes, de Diretrizes, a Lei de Diretrizes, de Diretrizes,",
+  "Este trabalho tem como objetivo": "Este trabalho tem como objetivo geral analisar a importância da pesquisa, a partir da pesquisa, a pesquisa bibliográfica, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a pesquisa, a",
+  "No contexto brasileiro,": "No contexto brasileiro, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa, a partir da pesquisa,"
+ }
+}

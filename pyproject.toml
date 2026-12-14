@@ -15,7 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
-analise = ["pandas", "pyarrow"]  # atividade1-analisar-moe lê o val.parquet
+analise = ["pandas", "pyarrow"]  # atividade1-analisar-moe lê o val.parquet (e o evaluate.py, se receber um .parquet)
 
 [project.scripts]
 atividade1-pretokenizar = "atividade1.cli.pretokenizar:main"
@@ -24,6 +24,8 @@ atividade1-treinar = "atividade1.cli.treinar:main"
 atividade1-inferir = "atividade1.cli.inferir:main"
 atividade1-analisar-moe = "atividade1.cli.analisar_moe:main"
 atividade1-avaliar-contexto = "atividade1.cli.avaliar_contexto:main"
+atividade1-avaliar = "atividade1.cli.avaliar:main"
+atividade1-amostras = "atividade1.cli.amostras:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
