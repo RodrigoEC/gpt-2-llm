@@ -250,21 +250,28 @@ def main():
     caminho_historico = os.path.join(pasta, "historico.json")
 
     torch.manual_seed(config.SEED)
+    
     moe_args = argumentos_moe(args)
     model = BasicModel(cfg, atencao=args.atencao, feed_forward=args.feed_forward, moe=moe_args,
                        posicao=args.posicao)
     model.to(device)
+    
     parametros = {"total": contar_parametros(model)[0], "ativos": contar_parametros_ativos(model)}
     print(f"Parâmetros: {parametros['total']:,} no total, {parametros['ativos']:,} ativos por token")
+    
     if moe_args:
         print(f"MoE ({args.feed_forward}): {args.especialistas} especialistas, top-{args.top_k}, "
               f"dimensão oculta {model.trf_blocks[0].ff.dim_oculta}, "
               f"capacidade {args.fator_capacidade}, α = {args.coef_balanceamento}")
+    
     optimizer = criar_adamw(model, args, device)
     otimizacoes = {"atencao": args.atencao, "precisao": args.precisao,
                    "adamw_fused": args.adamw_fused, "compile": args.compile}
+    
     print("Otimizações:", ", ".join(f"{k}={v}" for k, v in otimizacoes.items()))
+    
     print(f"Posição: {'RoPE (gira Q e K)' if args.posicao == 'rope' else 'embedding aprendido'}")
+    
     agenda_lr = criar_agenda(args, len(train_loader))
     max_norma_grad = args.max_norma_grad or None
     if agenda_lr is not None:
@@ -274,7 +281,6 @@ def main():
     else:
         print(f"Learning rate constante: {args.lr:.0e}")
     print(f"Gradient clipping: {f'norma {max_norma_grad}' if max_norma_grad else 'desligado'}")
-
 
     def lotes(epoca, pular):
         return lotes_da_epoca(train_ids, epoca, args.batch_size, ctx, pular=pular,

@@ -147,15 +147,21 @@ def main():
     ctx = cfg["context_length"]
     cheias, sobras = [], []   # (ids, categorias, centro)
     cache = {}
+    
     for texto, centro in zip(val["texto"], val["sigla_centro"]):
+        
         cod = tokenizer.tok.encode(texto)
         cats = categorias_do_documento(texto, cod, tokenizer, cache)
         c = centros.index(centro)
+        
         for ids_j, cats_j in zip(janelas(np.array(cod.ids), ctx), janelas(cats, ctx)):
             (cheias if len(ids_j) == ctx else sobras).append((ids_j, cats_j, c))
+            
     grupos = [cheias[i:i + args.batch_size] for i in range(0, len(cheias), args.batch_size)]
+    
     grupos += [[s] for s in sobras]
     n_tokens = sum(len(j[0]) for g in grupos for j in g)
+    
     print(f"Validação: {len(val):,} documentos, {n_tokens:,} tokens, {len(grupos):,} lotes")
 
     por_token = np.zeros((n_camadas, tokenizer.n_vocab, num_experts), dtype=np.int64)

@@ -184,6 +184,7 @@ class ModelTrainer:
         self._inicio = time.time()
         if self.device.type == "cuda":
             torch.cuda.reset_peak_memory_stats(self.device)
+            
         for epoca in range(self.epoca, num_epochs):
             self.epoca = epoca
             parou = self._train_epoch(max_steps)
@@ -245,11 +246,13 @@ class ModelTrainer:
             for grupo in self.optimizer.param_groups:
                 grupo["lr"] = self.lr_atual
         self.optimizer.zero_grad()
+        
         with self._autocast():
             if self.usa_moe:
                 loss = self._loss_moe(input_batch, target_batch)
             else:
                 loss = calc_loss_batch(input_batch, target_batch, self._modelo_forward, self.device)
+        
         self._medir_memoria()   # depois do forward: ativações guardadas para o backward
         self.scaler.scale(loss).backward()   # sem fp16, scale(loss) é a própria loss
         self._medir_memoria()   # depois do backward: gradientes alocados
@@ -406,7 +409,9 @@ class ModelTrainer:
         inicio, tokens_inicio = self._marca
         decorrido = time.perf_counter() - inicio
         tokens = self.tokens_seen - tokens_inicio
+        
         self.tempo_treino += decorrido
+        
         if not aquecimento:
             self.tempo_medido += decorrido
             self.tokens_medidos += tokens

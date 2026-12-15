@@ -54,11 +54,14 @@ def perda_por_posicao(model, loader, bytes_por_token, device, max_lotes=None):
         if max_lotes is not None and k >= max_lotes:
             break
         logits = model(xb.to(device)).float()
+        
         perdas = torch.nn.functional.cross_entropy(
             logits.flatten(0, 1), yb.to(device).flatten(), reduction="none").view(yb.shape)
+        
         if soma_pos is None:
             soma_pos = torch.zeros(yb.shape[1], dtype=torch.float64)
             n_pos = torch.zeros(yb.shape[1], dtype=torch.int64)
+            
         soma_pos += perdas.sum(0).cpu().double()  # MPS não tem float64: converte na CPU; todas as janelas têm o mesmo tamanho
         n_pos += yb.shape[0]
         soma_bytes += bytes_por_token[yb].sum().item()

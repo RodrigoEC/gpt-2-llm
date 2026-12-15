@@ -83,11 +83,13 @@ class BasicModel(nn.Module):
         super().__init__()
         if posicao not in POSICOES:
             raise ValueError(f"posicao deve ser uma de {POSICOES}, não {posicao!r}")
+        
         self.atencao = atencao
         self.feed_forward = feed_forward
         self.posicao = posicao
         self.context_length = cfg["context_length"]
         self.tok_emb = nn.Embedding(cfg["vocab_size"], cfg["emb_dim"])
+        
         if posicao == "aprendida":
             self.pos_emb = nn.Embedding(cfg["context_length"], cfg["emb_dim"])
         else:
@@ -97,10 +99,12 @@ class BasicModel(nn.Module):
             cos, sin = compute_rope_params(self.head_dim, context_length=cfg["context_length"])
             self.register_buffer("rope_cos", cos, persistent=False)
             self.register_buffer("rope_sin", sin, persistent=False)
+        
         self.drop_emb = nn.Dropout(cfg["drop_rate"])
 
         self.trf_blocks = nn.Sequential(
             *[TransformerBlock(cfg, atencao, feed_forward, moe) for _ in range(cfg["n_layers"])])
+        
         self.usa_moe = self.trf_blocks[0].moe
 
         self.final_norm = LayerNorm(cfg["emb_dim"])

@@ -1,6 +1,6 @@
 # Atividade 1: GPT-2 do zero em português
 
-Treino do `GPTModel` do livro *Build a Large Language Model (From Scratch)* (Raschka) no corpus de introduções da UFCG, com as modificações da trilha da pós: otimizações de treino, dois Mixture of Experts e RoPE. A análise completa dos resultados está no artigo, em [`artigo/artigo.pdf`](artigo/artigo.pdf).
+Treino do `GPTModel` do livro *Build a Large Language Model (From Scratch)* (Raschka) no corpus de introduções da UFCG, com as modificações da trilha da pós: otimizações de treino, dois Mixture of Experts e RoPE.
 
 ## Instalação
 
@@ -147,7 +147,6 @@ Os `modelo.pt` ficam fora do git, pelo tamanho. Hashes registrados antes da libe
 | `src/atividade1/cli/` | os comandos `atividade1-*` |
 | `evaluate.py` | BPB de um arquivo de texto (entregável) |
 | `scripts/` | rodadas curtas das otimizações e figuras do artigo |
-| `artigo/` | artigo no modelo SBC (`tectonic artigo/artigo.tex`) |
 | `tests/` | testes (`pytest`) |
 
 O modelo e o loop de treino foram copiados do pacote `llms_from_scratch` (Apache 2.0, Sebastian Raschka) para dentro do projeto, para que as modificações pudessem ser feitas direto no código.
