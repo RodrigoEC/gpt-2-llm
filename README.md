@@ -42,6 +42,14 @@ caffeinate -i atividade1-treinar --nome moe_totais  $LR --feed-forward moe-totai
 caffeinate -i atividade1-treinar --nome rope        $LR --posicao rope              # 4.
 ```
 
+Para um experimento de ponta a ponta (pré-tokeniza se faltar, treina com a mesma curva de lr, mede o BPB na validação inteira, roda `analisar-moe` ou `avaliar-contexto` quando faz sentido e gera as amostras), com tudo em `experimento-<nome>.log`:
+
+```bash
+caffeinate -i sh scripts/experimento.sh rope-2 --posicao rope      # aceita qualquer flag do atividade1-treinar
+PASSOS=20 sh scripts/experimento.sh teste-rapido                   # só confere se tudo roda
+TESTE=teste.parquet sh scripts/experimento.sh moe-2 --feed-forward moe-ativos   # também mede o BPB no teste
+```
+
 Cada treino grava em `artifacts/<nome>/`: `checkpoint.pt` (a cada 200 passos), `modelo.pt` (pesos finais), `historico.json` (losses, tokens/s, memória, tempo e config) e `treino.log`. Um treino interrompido continua com `atividade1-treinar --retomar <nome>`, com o mesmo resultado de um treino sem interrupção.
 
 ### Análises e entregáveis
